@@ -10,8 +10,8 @@ const PROGRESS_FILE = path.join(__dirname, '..', 'whatsapp_outreach', 'progress.
 const CSV_FILE = path.join(__dirname, '..', 'whatsapp_outreach', 'storico_invii.csv');
 const DEMO_URL = 'https://gestionale-affitti-seven.vercel.app/?licenza=DOMUS-DEMO';
 
-// LIMITE MASSIMO GIORNALIERO PER EVITARE BAN (Meta sorveglia gli account ripristinati)
-const DAILY_LIMIT = 10;
+// LIMITE MASSIMO GIORNALIERO (Aumentato a 20 dato l'ottimo warm-up dell'account)
+const DAILY_LIMIT = 20;
 
 // Helper per scrivere/aggiornare il log CSV per Excel
 function appendToCsv(row) {
@@ -183,7 +183,7 @@ async function runOutreach() {
 
   // Chiedi quantità rispettando il tetto giornaliero
   const cliArg = process.argv[2] ? parseInt(process.argv[2]) : null;
-  let batchSize = Math.min(allowedRemainingToday, 8);
+  let batchSize = Math.min(allowedRemainingToday, 10);
 
   if (cliArg && !isNaN(cliArg)) {
     batchSize = Math.min(allowedRemainingToday, Math.max(1, cliArg));
