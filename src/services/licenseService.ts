@@ -33,6 +33,7 @@ function toLicense(row: any): AppLicense {
     rooms_count: Number(row.rooms_count) || 2,
     custom_rooms: Array.isArray(row.custom_rooms) && row.custom_rooms.length > 0 ? row.custom_rooms : undefined,
     is_active: !!row.is_active,
+    is_read_only: !!row.is_read_only,
     expires_at: row.expires_at || null,
     contact_phone: row.contact_phone || '',
     notes: row.notes || '',
@@ -48,6 +49,7 @@ function toRow(data: Partial<Omit<AppLicense, 'id' | 'created_at'>>): Record<str
   if (data.rooms_count !== undefined) row.rooms_count = Number(data.rooms_count) || 2;
   if (data.custom_rooms !== undefined) row.custom_rooms = data.custom_rooms || null;
   if (data.is_active !== undefined) row.is_active = data.is_active;
+  if (data.is_read_only !== undefined) row.is_read_only = data.is_read_only;
   if (data.expires_at !== undefined) row.expires_at = data.expires_at || null;
   if (data.contact_phone !== undefined) row.contact_phone = data.contact_phone || '';
   if (data.notes !== undefined) row.notes = data.notes || '';

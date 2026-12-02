@@ -6,7 +6,7 @@ import { getRoomName, getRoomColor } from '../services/storageService';
 interface ExpenseModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSave: (expense: HouseExpense) => void;
+  onSave: (expense: HouseExpense) => Promise<unknown> | void;
   tenants: Tenant[];
   rooms?: Room[];
   expenseToEdit?: HouseExpense | null;
@@ -158,7 +158,7 @@ export const ExpenseModal: FC<ExpenseModalProps> = ({
   }, 0);
   const diffFromTotal = Number((totalAmountNum - splitsSum).toFixed(2));
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title || amount === '') {
       alert('Inserisci la descrizione e l’importo.');
@@ -186,7 +186,8 @@ export const ExpenseModal: FC<ExpenseModalProps> = ({
       });
     }
 
-    onSave({
+    try {
+      await onSave({
       id: expenseToEdit ? expenseToEdit.id : `e-${Date.now()}`,
       title,
       category,
@@ -195,9 +196,11 @@ export const ExpenseModal: FC<ExpenseModalProps> = ({
       notes,
       splits: finalSplits,
       created_at: expenseToEdit?.created_at,
-    });
-
-    onClose();
+      });
+      onClose();
+    } catch {
+      // errore già mostrato all'utente: la finestra resta aperta con i dati inseriti
+    }
   };
 
   if (!isOpen) return null;

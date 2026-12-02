@@ -114,8 +114,12 @@ function DomusRentDashboard() {
   };
 
   const handleDeletePayment = async (paymentId: string) => {
-    await withErrorAlert(() => StorageService.deletePayment(paymentId));
-    setPayments((prev) => prev.filter((p) => p.id !== paymentId));
+    try {
+      await withErrorAlert(() => StorageService.deletePayment(paymentId));
+      setPayments((prev) => prev.filter((p) => p.id !== paymentId));
+    } catch {
+      // errore già mostrato
+    }
   };
 
   const handleOpenPaymentModalWithContext = (tenant?: Tenant, monthKey?: string, monthLabel?: string) => {
@@ -142,18 +146,26 @@ function DomusRentDashboard() {
   const handleArchiveTenant = async (tenantId: string) => {
     const tenant = tenants.find((t) => t.id === tenantId);
     if (!tenant) return;
-    const saved = await withErrorAlert(() => StorageService.archiveTenant(tenant));
-    setTenants((prev) => prev.map((t) => (t.id === tenantId ? saved : t)));
+    try {
+      const saved = await withErrorAlert(() => StorageService.archiveTenant(tenant));
+      setTenants((prev) => prev.map((t) => (t.id === tenantId ? saved : t)));
+    } catch {
+      // errore già mostrato
+    }
   };
 
   const handleDeleteTenant = async (tenantId: string) => {
-    await withErrorAlert(() => StorageService.deleteTenant(tenantId));
-    setTenants((prev) => prev.filter((t) => t.id !== tenantId));
+    try {
+      await withErrorAlert(() => StorageService.deleteTenant(tenantId));
+      setTenants((prev) => prev.filter((t) => t.id !== tenantId));
+    } catch {
+      // errore già mostrato
+    }
   };
 
   const handleReactivateTenant = async (tenant: Tenant) => {
     const updated: Tenant = { ...tenant, is_active: true };
-    await handleSaveTenant(updated);
+    await handleSaveTenant(updated).catch(() => {});
   };
 
   const handleOpenNewTenantModal = (roomId?: RoomId) => {
@@ -183,8 +195,12 @@ function DomusRentDashboard() {
   };
 
   const handleDeleteExpense = async (expenseId: string) => {
-    await withErrorAlert(() => StorageService.deleteExpense(expenseId));
-    setExpenses((prev) => prev.filter((e) => e.id !== expenseId));
+    try {
+      await withErrorAlert(() => StorageService.deleteExpense(expenseId));
+      setExpenses((prev) => prev.filter((e) => e.id !== expenseId));
+    } catch {
+      // errore già mostrato
+    }
   };
 
   if (licenseLoading) {
@@ -241,6 +257,22 @@ function DomusRentDashboard() {
 
       {/* Main Content */}
       <main className="main-content">
+        {license?.is_read_only && (
+          <div
+            role="status"
+            style={{
+              marginBottom: 16,
+              padding: '10px 14px',
+              borderRadius: 'var(--radius-md)',
+              background: 'rgba(99, 102, 241, 0.12)',
+              border: '1px solid rgba(99, 102, 241, 0.4)',
+              color: '#c7d2fe',
+              fontSize: '0.85rem',
+            }}
+          >
+            Modalità demo: esplora liberamente tutte le schermate. Le modifiche sono disattivate e non vengono salvate.
+          </div>
+        )}
         {dataError && (
           <div
             role="alert"

@@ -99,6 +99,9 @@ function requireKey(): string {
 
 function friendlyError(error: { message?: string } | null | undefined, fallback: string): Error {
   const msg = error?.message || '';
+  if (msg.includes('LICENSE_READ_ONLY')) {
+    return new Error('Questa è una demo in sola lettura: puoi esplorare tutte le schermate, ma le modifiche non vengono salvate.');
+  }
   if (msg.includes('LICENSE_INVALID')) {
     return new Error('Licenza non valida, sospesa o scaduta. Ricarica la pagina o contatta l\'amministratore.');
   }

@@ -5,7 +5,7 @@ import type { Tenant, Room, RoomId } from '../types';
 interface TenantModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSave: (tenant: Tenant) => void;
+  onSave: (tenant: Tenant) => Promise<unknown> | void;
   tenantToEdit: Tenant | null;
   rooms: Room[];
   preselectedRoomId?: RoomId;
@@ -66,14 +66,15 @@ export const TenantModal: FC<TenantModalProps> = ({
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name || !monthlyRent || !startDate || !endDate) {
       alert('Inserisci il nome dello studente, il canone e le date di permanenza.');
       return;
     }
 
-    onSave({
+    try {
+      await onSave({
       id: tenantToEdit ? tenantToEdit.id : `t-${Date.now()}`,
       name,
       phone,
@@ -85,9 +86,11 @@ export const TenantModal: FC<TenantModalProps> = ({
       end_date: endDate,
       is_active: true,
       notes,
-    });
-
-    onClose();
+      });
+      onClose();
+    } catch {
+      // errore già mostrato all'utente: la finestra resta aperta con i dati inseriti
+    }
   };
 
   return (

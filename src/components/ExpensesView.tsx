@@ -24,7 +24,7 @@ interface ExpensesViewProps {
   tenants: Tenant[];
   onOpenNewExpenseModal: () => void;
   onEditExpense: (expense: HouseExpense) => void;
-  onSaveExpense: (expense: HouseExpense) => void;
+  onSaveExpense: (expense: HouseExpense) => Promise<unknown> | void;
   onDeleteExpense: (id: string) => void;
 }
 
@@ -77,9 +77,11 @@ export const ExpensesView: FC<ExpensesViewProps> = ({
       return s;
     });
 
-    onSaveExpense({
+    Promise.resolve(onSaveExpense({
       ...expense,
       splits: updatedSplits,
+    })).catch(() => {
+      // errore già mostrato
     });
   };
 

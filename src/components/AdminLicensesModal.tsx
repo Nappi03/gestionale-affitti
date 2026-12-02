@@ -62,6 +62,7 @@ export const AdminLicensesModal: FC<AdminLicensesModalProps> = ({
   const [editLicenseKey, setEditLicenseKey] = useState('');
   const [editExpiresAt, setEditExpiresAt] = useState('');
   const [editPhone, setEditPhone] = useState('');
+  const [editReadOnly, setEditReadOnly] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
 
   // Esegue un'azione admin mostrando l'eventuale errore a schermo
@@ -195,6 +196,7 @@ export const AdminLicensesModal: FC<AdminLicensesModalProps> = ({
     setEditLicenseKey(lic.license_key);
     setEditExpiresAt(lic.expires_at || '');
     setEditPhone(lic.contact_phone || '');
+    setEditReadOnly(!!lic.is_read_only);
     setShowCreateForm(false);
   };
 
@@ -216,6 +218,7 @@ export const AdminLicensesModal: FC<AdminLicensesModalProps> = ({
         rooms_count: Number(editRoomsCount) || 2,
         expires_at: editExpiresAt || null,
         contact_phone: editPhone.trim(),
+        is_read_only: editReadOnly,
       });
 
       setEditingLicense(null);
@@ -805,6 +808,20 @@ export const AdminLicensesModal: FC<AdminLicensesModalProps> = ({
                       onChange={(e) => setEditExpiresAt(e.target.value)}
                     />
                   </div>
+
+                  <label
+                    className="form-group"
+                    style={{ gridColumn: '1 / -1', display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: '0.82rem' }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={editReadOnly}
+                      onChange={(e) => setEditReadOnly(e.target.checked)}
+                    />
+                    <span>
+                      Sola lettura (demo pubblica): chi ha il link può consultare ma non modificare. Solo l'admin può cambiare i dati.
+                    </span>
+                  </label>
                 </div>
 
                 <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 16 }}>

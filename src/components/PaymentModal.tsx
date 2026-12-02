@@ -6,7 +6,7 @@ import { getRoomName } from '../services/storageService';
 interface PaymentModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSave: (payment: Payment) => void;
+  onSave: (payment: Payment) => Promise<unknown> | void;
   tenants: Tenant[];
   rooms?: Room[];
   initialTenant?: Tenant;
@@ -66,7 +66,7 @@ export const PaymentModal: FC<PaymentModalProps> = ({
     if (t) setAmount(t.monthly_rent);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!currentSelectedTenant || !amount || !monthYear) {
       alert('Seleziona studente, mese e importo.');
@@ -78,7 +78,8 @@ export const PaymentModal: FC<PaymentModalProps> = ({
     const mNum = Number(mStr);
     const label = `${monthNames[mNum - 1]} ${yNum}`;
 
-    onSave({
+    try {
+      await onSave({
       id: `pay-${Date.now()}`,
       tenant_id: currentSelectedTenant.id,
       tenant_name: currentSelectedTenant.name,
@@ -90,9 +91,11 @@ export const PaymentModal: FC<PaymentModalProps> = ({
       payment_date: paymentDate,
       payment_method: method,
       notes,
-    });
-
-    onClose();
+      });
+      onClose();
+    } catch {
+      // errore già mostrato all'utente: la finestra resta aperta con i dati inseriti
+    }
   };
 
   return (

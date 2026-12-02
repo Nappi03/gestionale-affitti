@@ -66,6 +66,7 @@ export interface AppLicense {
   rooms_count?: number; // numero di camere (es. 1, 2, 3, 4, 5...)
   custom_rooms?: Room[]; // opzionale lista stanze personalizzate
   is_active: boolean; // true = ATTIVO, false = BLOCCATO (Kill Switch)
+  is_read_only?: boolean; // true = consultabile ma non modificabile (es. demo pubblica)
   expires_at?: string | null; // YYYY-MM-DD
   contact_phone?: string;
   notes?: string;

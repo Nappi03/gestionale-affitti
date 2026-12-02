@@ -1,8 +1,11 @@
 // Ripristina i dati dimostrativi della licenza DOMUS-DEMO.
 // Usa le stesse funzioni RPC dell'app: può toccare SOLO i dati della licenza demo.
+// La demo è in sola lettura per il pubblico, quindi lo script accede come admin.
 //
 // Uso: node scripts/update_demo_tenants.cjs
-// Legge VITE_SUPABASE_URL e VITE_SUPABASE_ANON_KEY (o VITE_SUPABASE_PUBLISHABLE_KEY) da .env
+// Legge da .env (mai committato):
+//   VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY (o VITE_SUPABASE_PUBLISHABLE_KEY)
+//   DOMUS_ADMIN_EMAIL, DOMUS_ADMIN_PASSWORD  (account presente nella tabella admins)
 
 const fs = require('fs');
 const path = require('path');
@@ -44,6 +47,14 @@ const DEMO_TENANTS = [
 ];
 
 async function run() {
+  const email = process.env.DOMUS_ADMIN_EMAIL;
+  const password = process.env.DOMUS_ADMIN_PASSWORD;
+  if (!email || !password) {
+    throw new Error('Mancano DOMUS_ADMIN_EMAIL / DOMUS_ADMIN_PASSWORD nel file .env (la demo è in sola lettura per il pubblico).');
+  }
+  const { error: authError } = await supabase.auth.signInWithPassword({ email, password });
+  if (authError) throw new Error(`Login admin fallito: ${authError.message}`);
+
   console.log(`🔄 Ripristino dati demo ${DEMO_KEY}...`);
 
   // 1. Svuota i dati demo esistenti
@@ -124,6 +135,7 @@ async function run() {
   console.log(`✅ Inserite ${bills.length} spese.`);
 
   console.log('\n🎉 Dati demo ripristinati.');
+  await supabase.auth.signOut();
 }
 
 run().catch((e) => {
