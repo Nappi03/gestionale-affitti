@@ -66,14 +66,11 @@ export function getRoomColor(roomId?: string, rooms?: Room[]): string {
   return '#818cf8';
 }
 
-const LOCAL_STORAGE_TENANTS_KEY = 'domus_landlord_tenants_v3';
-const LOCAL_STORAGE_PAYMENTS_KEY = 'domus_landlord_payments_v3';
-const LOCAL_STORAGE_EXPENSES_KEY = 'domus_landlord_expenses_v3';
-
-const isUUID = (str?: string): boolean => {
-  if (!str) return false;
-  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(str);
-};
+// ---------------------------------------------------------------------
+// Accesso ai dati: SOLO tramite funzioni RPC su Supabase.
+// Ogni chiamata passa la chiave di licenza; il database verifica che sia
+// attiva e lavora esclusivamente sulle righe di quella licenza.
+// ---------------------------------------------------------------------
 
 export function getCurrentLicenseKey(): string | null {
   if (typeof window !== 'undefined') {
@@ -84,575 +81,161 @@ export function getCurrentLicenseKey(): string | null {
   return null;
 }
 
-function getScopedKey(baseKey: string): string {
-  const licenseKey = getCurrentLicenseKey();
-  if (licenseKey) {
-    return `${baseKey}_${licenseKey}`;
-  }
-  return `${baseKey}_unauthorized`;
+export interface DashboardData {
+  tenants: Tenant[];
+  payments: Payment[];
+  expenses: HouseExpense[];
+  /** true se i dati arrivano dalla copia locale perché il database non risponde */
+  fromCache: boolean;
 }
 
-function cleanRowForSupabase(row: any): any {
-  const clean = { ...row };
-  // La colonna user_id in Supabase è di tipo UUID.
-  // Se non è un UUID valido (es. stringa licenza 'DOMUS-FRANCESCO-NAPPI'), rimuovila per evitare errore 22P02!
-  if (clean.user_id !== undefined && !isUUID(clean.user_id)) {
-    delete clean.user_id;
-  }
-  return clean;
+const CACHE_PREFIX = 'domus_dashboard_cache_v4_';
+
+function requireKey(): string {
+  const key = getCurrentLicenseKey();
+  if (!key) throw new Error('Operazione non autorizzata: nessuna licenza attiva.');
+  return key;
 }
 
-async function safeInsert(table: string, rawRow: any): Promise<{ data: any; error: any }> {
+function friendlyError(error: { message?: string } | null | undefined, fallback: string): Error {
+  const msg = error?.message || '';
+  if (msg.includes('LICENSE_INVALID')) {
+    return new Error('Licenza non valida, sospesa o scaduta. Ricarica la pagina o contatta l\'amministratore.');
+  }
+  return new Error(msg ? `${fallback}: ${msg}` : fallback);
+}
+
+async function rpc<T>(fn: string, args: Record<string, unknown>, fallback: string): Promise<T> {
   const supabase = getSupabase();
-  if (!supabase) return { data: null, error: new Error('Supabase non disponibile') };
-  const row = cleanRowForSupabase(rawRow);
-  let { data, error } = await supabase.from(table).insert(row).select().single();
-  if (error) {
-    console.warn(`safeInsert su ${table} fallito:`, error);
-    if (row.user_id) {
-      const { user_id, ...fallbackRow } = row;
-      const retry = await supabase.from(table).insert(fallbackRow).select().single();
-      if (!retry.error) return retry;
-    }
-  }
-  return { data, error };
+  if (!supabase) throw new Error('Database non configurato.');
+  const { data, error } = await supabase.rpc(fn, args);
+  if (error) throw friendlyError(error, fallback);
+  return data as T;
 }
 
-async function safeUpdate(table: string, id: string, rawRow: any): Promise<{ data: any; error: any }> {
-  const supabase = getSupabase();
-  if (!supabase) return { data: null, error: new Error('Supabase non disponibile') };
-  const row = cleanRowForSupabase(rawRow);
-  let { data, error } = await supabase.from(table).update(row).eq('id', id).select().single();
-  if (error) {
-    console.warn(`safeUpdate su ${table} fallito:`, error);
-    if (row.user_id) {
-      const { user_id, ...fallbackRow } = row;
-      const retry = await supabase.from(table).update(fallbackRow).eq('id', id).select().single();
-      if (!retry.error) return retry;
-    }
+function toTenant(row: any): Tenant {
+  return {
+    id: row.id,
+    name: row.name,
+    phone: row.phone || '',
+    email: row.email || '',
+    room_id: row.room_id,
+    monthly_rent: Number(row.monthly_rent) || 0,
+    deposit_amount: Number(row.deposit_amount) || 0,
+    start_date: row.start_date || '',
+    end_date: row.end_date || '',
+    is_active: !!row.is_active,
+    notes: row.notes || '',
+    created_at: row.created_at,
+  };
+}
+
+function toPayment(row: any): Payment {
+  return {
+    id: row.id,
+    tenant_id: row.tenant_id || '',
+    tenant_name: row.tenant_name || '',
+    room_id: row.room_id || '',
+    month_key: row.month_key,
+    month_label: row.month_label || '',
+    year: Number(row.year),
+    amount: Number(row.amount) || 0,
+    payment_date: row.payment_date,
+    payment_method: row.payment_method,
+    notes: row.notes || '',
+    created_at: row.created_at,
+  };
+}
+
+function toExpense(row: any): HouseExpense {
+  return {
+    id: row.id,
+    title: row.title,
+    category: row.category,
+    amount: Number(row.amount) || 0,
+    date: row.date,
+    notes: row.notes || '',
+    splits: Array.isArray(row.splits) && row.splits.length > 0 ? row.splits : undefined,
+    created_at: row.created_at,
+  };
+}
+
+function readCache(key: string): DashboardData | null {
+  try {
+    const raw = localStorage.getItem(CACHE_PREFIX + key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return { tenants: parsed.tenants || [], payments: parsed.payments || [], expenses: parsed.expenses || [], fromCache: true };
+  } catch {
+    return null;
   }
-  return { data, error };
+}
+
+function writeCache(key: string, data: Omit<DashboardData, 'fromCache'>): void {
+  try {
+    localStorage.setItem(CACHE_PREFIX + key, JSON.stringify(data));
+  } catch {
+    // storage pieno o non disponibile: la cache è solo una comodità
+  }
 }
 
 export class StorageService {
-  // Scoped localStorage Helpers: bloccati rigorosamente se non c'è una licenza attiva
-  static getLocalTenants(): Tenant[] {
-    const key = getCurrentLicenseKey();
-    if (!key) return [];
-    const scopedKey = getScopedKey(LOCAL_STORAGE_TENANTS_KEY);
-    let raw = localStorage.getItem(scopedKey);
-    // Solo per DOMUS-FRANCESCO-NAPPI recupera la cache legacy iniziale se non ancora migrata
-    if (!raw && key === 'DOMUS-FRANCESCO-NAPPI') {
-      raw = localStorage.getItem(LOCAL_STORAGE_TENANTS_KEY);
-    }
-    if (!raw) return [];
+  /**
+   * Carica inquilini, pagamenti e spese della licenza corrente.
+   * Se il database non risponde (rete assente) mostra l'ultima copia locale in sola lettura.
+   * Se la licenza non è valida l'errore viene propagato.
+   */
+  static async getDashboard(): Promise<DashboardData> {
+    const key = requireKey();
     try {
-      return JSON.parse(raw);
-    } catch {
-      return [];
-    }
-  }
-
-  static setLocalTenants(data: Tenant[]): void {
-    const key = getCurrentLicenseKey();
-    if (!key) return;
-    const scopedKey = getScopedKey(LOCAL_STORAGE_TENANTS_KEY);
-    localStorage.setItem(scopedKey, JSON.stringify(data));
-  }
-
-  static getLocalPayments(): Payment[] {
-    const key = getCurrentLicenseKey();
-    if (!key) return [];
-    const scopedKey = getScopedKey(LOCAL_STORAGE_PAYMENTS_KEY);
-    let raw = localStorage.getItem(scopedKey);
-    if (!raw && key === 'DOMUS-FRANCESCO-NAPPI') {
-      raw = localStorage.getItem(LOCAL_STORAGE_PAYMENTS_KEY);
-    }
-    if (!raw) return [];
-    try {
-      return JSON.parse(raw);
-    } catch {
-      return [];
-    }
-  }
-
-  static setLocalPayments(data: Payment[]): void {
-    const key = getCurrentLicenseKey();
-    if (!key) return;
-    const scopedKey = getScopedKey(LOCAL_STORAGE_PAYMENTS_KEY);
-    localStorage.setItem(scopedKey, JSON.stringify(data));
-  }
-
-  static getLocalExpenses(): HouseExpense[] {
-    const key = getCurrentLicenseKey();
-    if (!key) return [];
-    const scopedKey = getScopedKey(LOCAL_STORAGE_EXPENSES_KEY);
-    let raw = localStorage.getItem(scopedKey);
-    if (!raw && key === 'DOMUS-FRANCESCO-NAPPI') {
-      raw = localStorage.getItem(LOCAL_STORAGE_EXPENSES_KEY);
-    }
-    if (!raw) return [];
-    try {
-      return JSON.parse(raw);
-    } catch {
-      return [];
-    }
-  }
-
-  static setLocalExpenses(data: HouseExpense[]): void {
-    const key = getCurrentLicenseKey();
-    if (!key) return;
-    const scopedKey = getScopedKey(LOCAL_STORAGE_EXPENSES_KEY);
-    localStorage.setItem(scopedKey, JSON.stringify(data));
-  }
-
-  // Test Supabase Connection
-  static async testConnection(): Promise<{ success: boolean; message: string }> {
-    const supabase = getSupabase();
-    if (!supabase) return { success: false, message: 'Supabase non configurato.' };
-    try {
-      const { error } = await supabase.from('bookings').select('id').limit(1);
-      if (error) return { success: false, message: error.message };
-      return { success: true, message: 'Database Supabase collegato e attivo!' };
+      const data = await rpc<any>('get_dashboard', { p_key: key }, 'Errore caricamento dati');
+      const result = {
+        tenants: (data?.tenants || []).map(toTenant),
+        payments: (data?.payments || []).map(toPayment),
+        expenses: (data?.expenses || []).map(toExpense),
+      };
+      writeCache(key, result);
+      return { ...result, fromCache: false };
     } catch (e: any) {
-      return { success: false, message: e.message || 'Errore di connessione' };
+      if (String(e?.message || '').includes('Licenza non valida')) throw e;
+      const cached = readCache(key);
+      if (cached) return cached;
+      throw e;
     }
   }
 
-  // --- TENANTS (I Ragazzi) ---
-  static async getTenants(): Promise<Tenant[]> {
-    const currentKey = (getCurrentLicenseKey() || '').trim().toUpperCase();
-    if (!currentKey) return [];
-
-    const supabase = getSupabase();
-    if (supabase) {
-      try {
-        const { data, error } = await supabase.from('bookings').select('*');
-        if (!error && data) {
-          // Filtro multi-tenant rigoroso per licenza
-          const userRows = data.filter((row: any) => {
-            if (currentKey === 'DOMUS-ADMIN' || currentKey === 'ADMIN') return true;
-            const rowLic = (row.platform || row.user_id || '').trim().toUpperCase();
-            return rowLic === currentKey;
-          });
-
-          const list: Tenant[] = userRows.map((row: any) => ({
-            id: row.id,
-            name: row.guest_name,
-            phone: row.guest_phone || '',
-            email: row.guest_email || '',
-            room_id: (row.room_id as any) || 'room-1',
-            monthly_rent: Number(row.total_price) || 300,
-            deposit_amount: Number(row.deposit_paid) || 100,
-            start_date: row.check_in,
-            end_date: row.check_out,
-            is_active: row.booking_status === 'confirmed',
-            notes: row.notes || '',
-            created_at: row.created_at,
-          }));
-
-          this.setLocalTenants(list);
-          return list;
-        }
-      } catch (e) {
-        console.warn('Errore lettura tenant da Supabase:', e);
-      }
-    }
-
-    return this.getLocalTenants();
-  }
-
+  // --- Inquilini ---
   static async saveTenant(tenant: Tenant): Promise<Tenant> {
-    const currentKey = (getCurrentLicenseKey() || '').trim().toUpperCase();
-    if (!currentKey) throw new Error('Operazione non autorizzata: nessuna licenza attiva.');
-
-    const supabase = getSupabase();
-    const isExistingRecord = isUUID(tenant.id);
-
-    if (supabase) {
-      try {
-        const row: any = {
-          guest_name: tenant.name,
-          guest_phone: tenant.phone || '',
-          guest_email: tenant.email || '',
-          guest_document: '',
-          room_id: tenant.room_id,
-          check_in: tenant.start_date,
-          check_out: tenant.end_date,
-          guests_count: 1,
-          total_price: tenant.monthly_rent,
-          deposit_paid: tenant.deposit_amount,
-          payment_status: 'paid',
-          booking_status: tenant.is_active ? 'confirmed' : 'checked_out',
-          platform: currentKey,
-          notes: tenant.notes || '',
-          ...(isUUID(currentKey) ? { user_id: currentKey } : {}),
-        };
-
-        if (!isExistingRecord) {
-          const { data, error } = await safeInsert('bookings', row);
-          if (!error && data) {
-            const savedTenant: Tenant = { ...tenant, id: data.id };
-            const list = this.getLocalTenants();
-            const idx = list.findIndex(t => t.id === tenant.id);
-            if (idx >= 0) list[idx] = savedTenant;
-            else list.push(savedTenant);
-            this.setLocalTenants(list);
-            return savedTenant;
-          } else {
-            console.error('Errore insert tenant Supabase:', error);
-          }
-        } else {
-          const { data, error } = await safeUpdate('bookings', tenant.id, row);
-          if (!error && data) {
-            const list = this.getLocalTenants();
-            const idx = list.findIndex(t => t.id === tenant.id);
-            if (idx >= 0) list[idx] = tenant;
-            else list.push(tenant);
-            this.setLocalTenants(list);
-            return tenant;
-          } else {
-            console.error('Errore update tenant Supabase:', error);
-          }
-        }
-      } catch (e) {
-        console.warn('Errore salvataggio tenant Supabase:', e);
-      }
-    }
-
-    const list = this.getLocalTenants();
-    let saved: Tenant;
-    if (!tenant.id || !isExistingRecord) {
-      saved = { ...tenant, id: `t-${Date.now()}` };
-      const idx = list.findIndex(t => t.id === tenant.id);
-      if (idx >= 0) list[idx] = saved;
-      else list.push(saved);
-    } else {
-      saved = tenant;
-      const idx = list.findIndex(t => t.id === tenant.id);
-      if (idx >= 0) list[idx] = saved;
-      else list.push(saved);
-    }
-    this.setLocalTenants(list);
-    return saved;
+    const row = await rpc<any>('upsert_tenant', { p_key: requireKey(), p_tenant: tenant }, 'Errore salvataggio inquilino');
+    return toTenant(row);
   }
 
-  static async archiveTenant(tenantId: string): Promise<boolean> {
-    const currentKey = (getCurrentLicenseKey() || '').trim().toUpperCase();
-    if (!currentKey) return false;
-    const list = await this.getTenants();
-    const tenant = list.find(t => t.id === tenantId);
-    if (!tenant) return false;
-    tenant.is_active = false;
-    tenant.end_date = new Date().toISOString().split('T')[0];
-    await this.saveTenant(tenant);
-    return true;
+  static async archiveTenant(tenant: Tenant): Promise<Tenant> {
+    return this.saveTenant({ ...tenant, is_active: false });
   }
 
-  static async deleteTenant(tenantId: string): Promise<boolean> {
-    const currentKey = (getCurrentLicenseKey() || '').trim().toUpperCase();
-    if (!currentKey) return false;
-    const supabase = getSupabase();
-    if (supabase && isUUID(tenantId)) {
-      try {
-        await supabase.from('bookings').delete().eq('id', tenantId);
-      } catch (e) {
-        console.warn('Errore cancellazione tenant da Supabase:', e);
-      }
-    }
-
-    const list = this.getLocalTenants();
-    const filtered = list.filter(t => t.id !== tenantId);
-    this.setLocalTenants(filtered);
-    return true;
+  static async deleteTenant(tenantId: string): Promise<void> {
+    await rpc<boolean>('delete_tenant', { p_key: requireKey(), p_id: tenantId }, 'Errore eliminazione inquilino');
   }
 
-  // --- PAYMENTS ARCHIVE (Archivio Storico Pagamenti Negli Anni) ---
-  static async getPayments(): Promise<Payment[]> {
-    const currentKey = (getCurrentLicenseKey() || '').trim().toUpperCase();
-    if (!currentKey) return [];
-
-    const supabase = getSupabase();
-    if (supabase) {
-      try {
-        const { data, error } = await supabase
-          .from('expenses')
-          .select('*')
-          .eq('category', 'canone_affitto')
-          .order('date', { ascending: false });
-
-        if (!error && data) {
-          const userRows = data.filter((row: any) => {
-            if (currentKey === 'DOMUS-ADMIN' || currentKey === 'ADMIN') return true;
-            let meta: any = {};
-            try {
-              if (row.notes && row.notes.startsWith('{')) meta = JSON.parse(row.notes);
-            } catch {}
-            const lic = (meta.license_key || row.user_id || '').trim().toUpperCase();
-            return lic === currentKey;
-          });
-
-          const list: Payment[] = userRows.map((row: any) => {
-            let meta: any = {};
-            try {
-              if (row.notes && row.notes.startsWith('{')) meta = JSON.parse(row.notes);
-            } catch { meta = {}; }
-
-            return {
-              id: row.id,
-              tenant_id: meta.tenant_id || '',
-              tenant_name: meta.tenant_name || row.title.replace('Canone ', ''),
-              room_id: meta.room_id || 'room-1',
-              month_key: meta.month_key || row.date.slice(0, 7),
-              month_label: meta.month_label || row.title,
-              year: Number(meta.year) || new Date(row.date).getFullYear(),
-              amount: Number(row.amount),
-              payment_date: row.date,
-              payment_method: meta.payment_method || 'bonifico',
-              notes: meta.notes || '',
-              created_at: row.created_at,
-            };
-          });
-
-          this.setLocalPayments(list);
-          return list;
-        }
-      } catch (e) {
-        console.warn('Errore fetch pagamenti Supabase:', e);
-      }
-    }
-
-    return this.getLocalPayments();
-  }
-
+  // --- Pagamenti ---
   static async recordPayment(payment: Payment): Promise<Payment> {
-    const currentKey = (getCurrentLicenseKey() || '').trim().toUpperCase();
-    if (!currentKey) throw new Error('Operazione non autorizzata: nessuna licenza attiva.');
-
-    const supabase = getSupabase();
-    const isExistingRecord = isUUID(payment.id);
-
-    const meta = {
-      tenant_id: payment.tenant_id,
-      tenant_name: payment.tenant_name,
-      room_id: payment.room_id,
-      month_key: payment.month_key,
-      month_label: payment.month_label,
-      year: payment.year,
-      payment_method: payment.payment_method,
-      notes: payment.notes || '',
-      license_key: currentKey,
-    };
-
-    if (supabase) {
-      try {
-        const row: any = {
-          category: 'canone_affitto',
-          title: `Canone ${payment.month_label} - ${payment.tenant_name}`,
-          amount: payment.amount,
-          date: payment.payment_date,
-          notes: JSON.stringify(meta),
-          ...(isUUID(currentKey) ? { user_id: currentKey } : {}),
-        };
-
-        if (!isExistingRecord) {
-          const { data, error } = await safeInsert('expenses', row);
-          if (!error && data) {
-            const savedPayment: Payment = { ...payment, id: data.id };
-            const list = this.getLocalPayments();
-            list.unshift(savedPayment);
-            this.setLocalPayments(list);
-            return savedPayment;
-          }
-        } else {
-          await safeUpdate('expenses', payment.id, row);
-          const list = this.getLocalPayments();
-          const idx = list.findIndex(p => p.id === payment.id);
-          if (idx >= 0) list[idx] = payment;
-          this.setLocalPayments(list);
-          return payment;
-        }
-      } catch (e) {
-        console.warn('Errore salvataggio pagamento Supabase:', e);
-      }
-    }
-
-    const list = this.getLocalPayments();
-    let saved: Payment;
-    if (!isExistingRecord) {
-      saved = { ...payment, id: `p-${Date.now()}` };
-      list.unshift(saved);
-    } else {
-      saved = payment;
-      const idx = list.findIndex(p => p.id === payment.id);
-      if (idx >= 0) list[idx] = saved;
-      else list.unshift(saved);
-    }
-    this.setLocalPayments(list);
-    return saved;
+    const row = await rpc<any>('upsert_payment', { p_key: requireKey(), p_payment: payment }, 'Errore salvataggio pagamento');
+    return toPayment(row);
   }
 
-  static async deletePayment(paymentId: string): Promise<boolean> {
-    const currentKey = (getCurrentLicenseKey() || '').trim().toUpperCase();
-    if (!currentKey) return false;
-
-    const supabase = getSupabase();
-    if (supabase && isUUID(paymentId)) {
-      try {
-        await supabase.from('expenses').delete().eq('id', paymentId);
-      } catch (e) {
-        console.warn('Errore cancellazione pagamento da Supabase:', e);
-      }
-    }
-
-    const list = this.getLocalPayments();
-    const filtered = list.filter(p => p.id !== paymentId);
-    this.setLocalPayments(filtered);
-    return true;
+  static async deletePayment(paymentId: string): Promise<void> {
+    await rpc<boolean>('delete_payment', { p_key: requireKey(), p_id: paymentId }, 'Errore eliminazione pagamento');
   }
 
-  // --- HOUSE EXPENSES (Bollette & Spese) ---
-  static async getExpenses(): Promise<HouseExpense[]> {
-    const currentKey = (getCurrentLicenseKey() || '').trim().toUpperCase();
-    if (!currentKey) return [];
-
-    const supabase = getSupabase();
-    if (supabase) {
-      try {
-        const { data, error } = await supabase
-          .from('expenses')
-          .select('*')
-          .neq('category', 'canone_affitto')
-          .neq('category', 'system_license')
-          .order('date', { ascending: false });
-
-        if (!error && data) {
-          const userRows = data.filter((row: any) => {
-            if (currentKey === 'DOMUS-ADMIN' || currentKey === 'ADMIN') return true;
-            let parsedMeta: any = {};
-            try {
-              if (row.notes && row.notes.startsWith('{')) parsedMeta = JSON.parse(row.notes);
-            } catch {}
-            const lic = (parsedMeta.license_key || row.user_id || '').trim().toUpperCase();
-            return lic === currentKey;
-          });
-
-          const list: HouseExpense[] = userRows.map((row: any) => {
-            let noteText = row.notes || '';
-            let splits = undefined;
-            if (typeof noteText === 'string' && noteText.trim().startsWith('{')) {
-              try {
-                const parsed = JSON.parse(noteText);
-                noteText = parsed.text || '';
-                if (Array.isArray(parsed.splits)) {
-                  splits = parsed.splits;
-                }
-              } catch {
-                // fallback
-              }
-            }
-
-            return {
-              id: row.id,
-              title: row.title,
-              category: row.category as any,
-              amount: Number(row.amount),
-              date: row.date,
-              notes: noteText,
-              splits: splits,
-              created_at: row.created_at,
-            };
-          });
-
-          this.setLocalExpenses(list);
-          return list;
-        }
-      } catch (e) {
-        console.warn('Errore fetch spese Supabase:', e);
-      }
-    }
-
-    return this.getLocalExpenses();
-  }
-
+  // --- Spese ---
   static async saveExpense(expense: HouseExpense): Promise<HouseExpense> {
-    const currentKey = (getCurrentLicenseKey() || '').trim().toUpperCase();
-    if (!currentKey) throw new Error('Operazione non autorizzata: nessuna licenza attiva.');
-
-    const supabase = getSupabase();
-    const isExistingRecord = isUUID(expense.id);
-
-    const metaObj = {
-      text: expense.notes || '',
-      splits: (expense.splits && expense.splits.length > 0) ? expense.splits : undefined,
-      license_key: currentKey,
-    };
-    const serializedNotes = JSON.stringify(metaObj);
-
-    if (supabase) {
-      try {
-        const row: any = {
-          category: expense.category,
-          title: expense.title,
-          amount: expense.amount,
-          date: expense.date,
-          notes: serializedNotes,
-          ...(isUUID(currentKey) ? { user_id: currentKey } : {}),
-        };
-
-        if (!isExistingRecord) {
-          const { data, error } = await safeInsert('expenses', row);
-          if (!error && data) {
-            const savedExpense: HouseExpense = { ...expense, id: data.id };
-            const list = this.getLocalExpenses();
-            list.unshift(savedExpense);
-            this.setLocalExpenses(list);
-            return savedExpense;
-          }
-        } else {
-          await safeUpdate('expenses', expense.id, row);
-          const list = this.getLocalExpenses();
-          const idx = list.findIndex(e => e.id === expense.id);
-          if (idx >= 0) list[idx] = expense;
-          this.setLocalExpenses(list);
-          return expense;
-        }
-      } catch (e) {
-        console.warn('Errore salvataggio spesa su Supabase:', e);
-      }
-    }
-
-    const list = this.getLocalExpenses();
-    let saved: HouseExpense;
-    if (!isExistingRecord) {
-      saved = { ...expense, id: `e-${Date.now()}` };
-      list.unshift(saved);
-    } else {
-      saved = expense;
-      const idx = list.findIndex(e => e.id === expense.id);
-      if (idx >= 0) list[idx] = saved;
-      else list.unshift(saved);
-    }
-    this.setLocalExpenses(list);
-    return saved;
+    const payload = { ...expense, splits: expense.splits || [] };
+    const row = await rpc<any>('upsert_expense', { p_key: requireKey(), p_expense: payload }, 'Errore salvataggio spesa');
+    return toExpense(row);
   }
 
-  static async deleteExpense(expenseId: string): Promise<boolean> {
-    const currentKey = (getCurrentLicenseKey() || '').trim().toUpperCase();
-    if (!currentKey) return false;
-
-    const supabase = getSupabase();
-    if (supabase && isUUID(expenseId)) {
-      try {
-        await supabase.from('expenses').delete().eq('id', expenseId);
-      } catch (e) {
-        console.warn('Errore delete spesa Supabase:', e);
-      }
-    }
-
-    const list = this.getLocalExpenses();
-    const filtered = list.filter(e => e.id !== expenseId);
-    this.setLocalExpenses(filtered);
-    return true;
+  static async deleteExpense(expenseId: string): Promise<void> {
+    await rpc<boolean>('delete_expense', { p_key: requireKey(), p_id: expenseId }, 'Errore eliminazione spesa');
   }
 }

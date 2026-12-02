@@ -14,9 +14,11 @@ import {
   Pencil, 
   Phone, 
   MessageCircle, 
-  Save 
+  Save,
+  LogOut,
+  RefreshCw,
 } from 'lucide-react';
-import { LicenseService } from '../services/licenseService';
+import { LicenseService, generateLicenseKey } from '../services/licenseService';
 import { generateRooms } from '../services/storageService';
 import type { AppLicense } from '../types';
 
@@ -29,11 +31,14 @@ export const AdminLicensesModal: FC<AdminLicensesModalProps> = ({
   isOpen = true, 
   isFullPage = false,
 }) => {
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
-    return sessionStorage.getItem('domus_admin_pin_auth_1598') === 'true';
-  });
-  const [pinInput, setPinInput] = useState('');
-  const [pinError, setPinError] = useState(false);
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [checkingSession, setCheckingSession] = useState(true);
+  const [adminEmail, setAdminEmail] = useState<string | null>(null);
+  const [emailInput, setEmailInput] = useState('');
+  const [passwordInput, setPasswordInput] = useState('');
+  const [loginError, setLoginError] = useState<string | null>(null);
+  const [signingIn, setSigningIn] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const [licenses, setLicenses] = useState<AppLicense[]>([]);
   const [loading, setLoading] = useState(false);
@@ -44,7 +49,7 @@ export const AdminLicensesModal: FC<AdminLicensesModalProps> = ({
   const [newClientName, setNewClientName] = useState('');
   const [newRoomsCount, setNewRoomsCount] = useState<number>(2);
   const [newPropertyName, setNewPropertyName] = useState('Appartamento 2 Camere');
-  const [newLicenseKey, setNewLicenseKey] = useState('');
+  const [newLicenseKey, setNewLicenseKey] = useState(() => generateLicenseKey());
   const [newExpiresAt, setNewExpiresAt] = useState('');
   const [newPhone, setNewPhone] = useState('');
   const [creating, setCreating] = useState(false);
@@ -59,18 +64,45 @@ export const AdminLicensesModal: FC<AdminLicensesModalProps> = ({
   const [editPhone, setEditPhone] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
 
-  // Master PIN aggiornato
-  const MASTER_PIN = '1598';
+  // Esegue un'azione admin mostrando l'eventuale errore a schermo
+  const runAdminAction = async (action: () => Promise<void>) => {
+    setActionError(null);
+    try {
+      await action();
+    } catch (e: any) {
+      setActionError(e?.message || 'Operazione non riuscita.');
+    }
+  };
 
   const loadLicenses = async () => {
     setLoading(true);
     try {
-      const list = await LicenseService.getLicenses();
-      setLicenses(list);
+      await runAdminAction(async () => {
+        const list = await LicenseService.getLicenses();
+        setLicenses(list);
+      });
     } finally {
       setLoading(false);
     }
   };
+
+  // Ripristina la sessione Supabase Auth se l'admin ha già fatto login
+  useEffect(() => {
+    let cancelled = false;
+    LicenseService.getAdminSession()
+      .then(({ email, isAdmin }) => {
+        if (cancelled) return;
+        setAdminEmail(email);
+        setIsAuthenticated(isAdmin);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setCheckingSession(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     if (isOpen && isAuthenticated) {
@@ -78,24 +110,32 @@ export const AdminLicensesModal: FC<AdminLicensesModalProps> = ({
     }
   }, [isOpen, isAuthenticated]);
 
-  const handlePinSubmit = (e: React.FormEvent) => {
+  const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (pinInput === MASTER_PIN) {
+    setSigningIn(true);
+    setLoginError(null);
+    try {
+      const { error } = await LicenseService.adminSignIn(emailInput, passwordInput);
+      if (error) {
+        setLoginError(error);
+        return;
+      }
+      setPasswordInput('');
+      setAdminEmail(emailInput.trim());
       setIsAuthenticated(true);
-      sessionStorage.setItem('domus_admin_pin_auth_1598', 'true');
-      setPinError(false);
-      loadLicenses();
-    } else {
-      setPinError(true);
+    } finally {
+      setSigningIn(false);
     }
+  };
+
+  const handleLogout = async () => {
+    await LicenseService.adminSignOut();
+    setIsAuthenticated(false);
+    setLicenses([]);
   };
 
   const handleClientNameChange = (val: string) => {
     setNewClientName(val);
-    if (!newLicenseKey || newLicenseKey.startsWith('DOMUS-')) {
-      const slug = val.trim().replace(/\s+/g, '-').toUpperCase();
-      if (slug) setNewLicenseKey(`DOMUS-${slug}`);
-    }
   };
 
   const handleCreateRoomsCountChange = (count: number) => {
@@ -120,6 +160,7 @@ export const AdminLicensesModal: FC<AdminLicensesModalProps> = ({
     if (!newClientName || !newLicenseKey) return;
 
     setCreating(true);
+    setActionError(null);
     try {
       await LicenseService.createLicense({
         client_name: newClientName.trim(),
@@ -134,11 +175,13 @@ export const AdminLicensesModal: FC<AdminLicensesModalProps> = ({
       setNewClientName('');
       setNewRoomsCount(2);
       setNewPropertyName('Appartamento 2 Camere');
-      setNewLicenseKey('');
+      setNewLicenseKey(generateLicenseKey());
       setNewExpiresAt('');
       setNewPhone('');
       setShowCreateForm(false);
       await loadLicenses();
+    } catch (e: any) {
+      setActionError(e?.message || 'Creazione licenza non riuscita.');
     } finally {
       setCreating(false);
     }
@@ -164,18 +207,21 @@ export const AdminLicensesModal: FC<AdminLicensesModalProps> = ({
     if (!editingLicense || !editClientName || !editLicenseKey) return;
 
     setSavingEdit(true);
+    setActionError(null);
     try {
       await LicenseService.updateLicense(editingLicense.id, {
         client_name: editClientName.trim(),
         property_name: editPropertyName.trim() || `Appartamento ${editRoomsCount} Camere`,
         license_key: editLicenseKey.trim().toUpperCase(),
         rooms_count: Number(editRoomsCount) || 2,
-        expires_at: editExpiresAt || undefined,
-        contact_phone: editPhone.trim() || undefined,
+        expires_at: editExpiresAt || null,
+        contact_phone: editPhone.trim(),
       });
 
       setEditingLicense(null);
       await loadLicenses();
+    } catch (e: any) {
+      setActionError(e?.message || 'Salvataggio non riuscito.');
     } finally {
       setSavingEdit(false);
     }
@@ -185,14 +231,17 @@ export const AdminLicensesModal: FC<AdminLicensesModalProps> = ({
     const newStatus = !lic.is_active;
     const actionText = newStatus ? 'riattivare' : 'sospendere (KILL SWITCH)';
     if (window.confirm(`Sei sicuro di voler ${actionText} la licenza di ${lic.client_name}?`)) {
-      await LicenseService.toggleLicenseActive(lic.id, newStatus);
+      await runAdminAction(() => LicenseService.toggleLicenseActive(lic.id, newStatus));
       await loadLicenses();
     }
   };
 
   const handleDeleteLicense = async (lic: AppLicense) => {
-    if (window.confirm(`Eliminare definitivamente la licenza per ${lic.client_name} (${lic.license_key})?`)) {
-      await LicenseService.deleteLicense(lic.id);
+    if (window.confirm(
+      `Eliminare definitivamente la licenza per ${lic.client_name} (${lic.license_key})?\n\n` +
+      'Verranno cancellati anche TUTTI i suoi inquilini, pagamenti e spese. L\'operazione non è reversibile.'
+    )) {
+      await runAdminAction(() => LicenseService.deleteLicense(lic.id));
       await loadLicenses();
     }
   };
@@ -261,13 +310,28 @@ export const AdminLicensesModal: FC<AdminLicensesModalProps> = ({
           </div>
         </div>
 
+        {isAuthenticated && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            {adminEmail && (
+              <span style={{ fontSize: '0.76rem', color: 'var(--text-secondary)' }}>{adminEmail}</span>
+            )}
+            <button type="button" className="btn btn-secondary btn-sm" onClick={handleLogout}>
+              <LogOut size={14} />
+              <span>Esci</span>
+            </button>
+          </div>
+        )}
 
       </div>
 
       {/* Main Body */}
       <div style={isFullPage ? undefined : { padding: '20px 24px', overflowY: 'auto', flex: 1 }}>
-        {!isAuthenticated ? (
-          /* PIN Protection */
+        {checkingSession ? (
+          <div style={{ textAlign: 'center', padding: '40px 0', color: 'var(--text-secondary)' }}>
+            Verifica accesso in corso...
+          </div>
+        ) : !isAuthenticated ? (
+          /* Login amministratore (Supabase Auth) */
           <div style={{
             maxWidth: 380,
             margin: isFullPage ? '40px auto' : '20px auto',
@@ -292,36 +356,68 @@ export const AdminLicensesModal: FC<AdminLicensesModalProps> = ({
             </div>
             <h3 style={{ fontSize: '1.2rem', marginBottom: 6, fontWeight: 700 }}>Accesso Master Riservato</h3>
             <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginBottom: 20, lineHeight: 1.45 }}>
-              Inserisci il PIN amministratore per accedere al controllo clienti e licenze.
+              Accedi con il tuo account amministratore per gestire clienti e licenze.
             </p>
 
-            <form onSubmit={handlePinSubmit}>
-              <div className="form-group" style={{ marginBottom: 16 }}>
+            <form onSubmit={handleLoginSubmit}>
+              <div className="form-group" style={{ marginBottom: 12, textAlign: 'left' }}>
                 <input
-                  type="password"
+                  type="email"
                   className="form-input"
-                  style={{ textAlign: 'center', letterSpacing: '0.25em', fontSize: '1.25rem', fontWeight: 700 }}
-                  placeholder="••••"
-                  value={pinInput}
-                  onChange={(e) => setPinInput(e.target.value)}
+                  placeholder="Email"
+                  autoComplete="username"
+                  value={emailInput}
+                  onChange={(e) => setEmailInput(e.target.value)}
                   autoFocus
                   required
                 />
-                {pinError && (
+              </div>
+              <div className="form-group" style={{ marginBottom: 16, textAlign: 'left' }}>
+                <input
+                  type="password"
+                  className="form-input"
+                  placeholder="Password"
+                  autoComplete="current-password"
+                  value={passwordInput}
+                  onChange={(e) => setPasswordInput(e.target.value)}
+                  required
+                />
+                {loginError && (
                   <span style={{ fontSize: '0.75rem', color: '#fb7185', marginTop: 6, display: 'block' }}>
-                    PIN errato. Riprova.
+                    {loginError}
                   </span>
                 )}
               </div>
 
-              <button type="submit" className="btn btn-primary" style={{ width: '100%', justifyContent: 'center', padding: '11px' }}>
-                Sblocca Pannello
+              <button
+                type="submit"
+                className="btn btn-primary"
+                style={{ width: '100%', justifyContent: 'center', padding: '11px' }}
+                disabled={signingIn}
+              >
+                {signingIn ? 'Accesso in corso...' : 'Accedi'}
               </button>
             </form>
           </div>
         ) : (
           /* Main Admin Interface */
           <div>
+            {actionError && (
+              <div
+                role="alert"
+                style={{
+                  marginBottom: 16,
+                  padding: '10px 14px',
+                  borderRadius: 'var(--radius-md)',
+                  background: 'rgba(244, 63, 94, 0.12)',
+                  border: '1px solid rgba(244, 63, 94, 0.4)',
+                  color: '#fda4af',
+                  fontSize: '0.82rem',
+                }}
+              >
+                {actionError}
+              </div>
+            )}
             {/* Quick Stats */}
             <div style={{
               display: 'grid',
@@ -506,15 +602,24 @@ export const AdminLicensesModal: FC<AdminLicensesModalProps> = ({
 
                   <div className="form-group">
                     <label className="form-label" style={{ fontSize: '0.78rem' }}>Chiave Licenza Univoca *</label>
-                    <input
-                      type="text"
-                      className="form-input"
-                      placeholder="Es: DOMUS-ROSSI"
-                      style={{ textTransform: 'uppercase', fontWeight: 600 }}
-                      value={newLicenseKey}
-                      onChange={(e) => setNewLicenseKey(e.target.value.toUpperCase())}
-                      required
-                    />
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      <input
+                        type="text"
+                        className="form-input"
+                        style={{ textTransform: 'uppercase', fontWeight: 600, fontFamily: 'monospace', flex: 1 }}
+                        value={newLicenseKey}
+                        readOnly
+                        required
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        title="Genera una nuova chiave casuale"
+                        onClick={() => setNewLicenseKey(generateLicenseKey())}
+                      >
+                        <RefreshCw size={14} />
+                      </button>
+                    </div>
                   </div>
 
                   <div className="form-group">
@@ -667,14 +772,28 @@ export const AdminLicensesModal: FC<AdminLicensesModalProps> = ({
 
                   <div className="form-group">
                     <label className="form-label" style={{ fontSize: '0.78rem' }}>Chiave Licenza Univoca *</label>
-                    <input
-                      type="text"
-                      className="form-input"
-                      style={{ textTransform: 'uppercase', fontWeight: 600 }}
-                      value={editLicenseKey}
-                      onChange={(e) => setEditLicenseKey(e.target.value.toUpperCase())}
-                      required
-                    />
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      <input
+                        type="text"
+                        className="form-input"
+                        style={{ textTransform: 'uppercase', fontWeight: 600, fontFamily: 'monospace', flex: 1 }}
+                        value={editLicenseKey}
+                        readOnly
+                        required
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        title="Rigenera chiave: il vecchio link del cliente smetterà di funzionare"
+                        onClick={() => {
+                          if (window.confirm('Rigenerare la chiave? Il vecchio link del cliente smetterà di funzionare dopo il salvataggio.')) {
+                            setEditLicenseKey(generateLicenseKey());
+                          }
+                        }}
+                      >
+                        <RefreshCw size={14} />
+                      </button>
+                    </div>
                   </div>
 
                   <div className="form-group">

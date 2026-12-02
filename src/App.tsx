@@ -27,6 +27,7 @@ function DomusRentDashboard() {
   const [expenses, setExpenses] = useState<HouseExpense[]>([]);
   const [isSupabaseConnected, setIsSupabaseConnected] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [dataError, setDataError] = useState<string | null>(null);
 
   // Modals state
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
@@ -44,22 +45,33 @@ function DomusRentDashboard() {
   // Load all data
   const loadAllData = async () => {
     try {
-      const conn = await StorageService.testConnection();
-      setIsSupabaseConnected(conn.success);
-
-      const [loadedTenants, loadedPayments, loadedExpenses] = await Promise.all([
-        StorageService.getTenants(),
-        StorageService.getPayments(),
-        StorageService.getExpenses(),
-      ]);
-
-      setTenants(loadedTenants);
-      setPayments(loadedPayments);
-      setExpenses(loadedExpenses);
-    } catch (e) {
+      const data = await StorageService.getDashboard();
+      setTenants(data.tenants);
+      setPayments(data.payments);
+      setExpenses(data.expenses);
+      setIsSupabaseConnected(!data.fromCache);
+      setDataError(
+        data.fromCache
+          ? 'Connessione al database non disponibile: stai vedendo l\'ultima copia salvata. Le modifiche non verranno registrate finché la connessione non torna.'
+          : null
+      );
+    } catch (e: any) {
       console.error('Errore caricamento dati:', e);
+      setIsSupabaseConnected(false);
+      setDataError(e?.message || 'Impossibile caricare i dati.');
     } finally {
       setLoading(false);
+    }
+  };
+
+  // Esegue un salvataggio mostrando un avviso se il database lo rifiuta.
+  // Rilancia l'errore così i modali restano aperti e i dati inseriti non vanno persi.
+  const withErrorAlert = async <T,>(action: () => Promise<T>): Promise<T> => {
+    try {
+      return await action();
+    } catch (e: any) {
+      window.alert(e?.message || 'Operazione non riuscita.');
+      throw e;
     }
   };
 
@@ -89,7 +101,7 @@ function DomusRentDashboard() {
 
   // --- Handlers: Payments ---
   const handleSavePayment = async (payment: Payment) => {
-    const saved = await StorageService.recordPayment(payment);
+    const saved = await withErrorAlert(() => StorageService.recordPayment(payment));
     setPayments((prev) => {
       const idx = prev.findIndex((p) => p.id === saved.id || p.id === payment.id);
       if (idx >= 0) {
@@ -102,7 +114,7 @@ function DomusRentDashboard() {
   };
 
   const handleDeletePayment = async (paymentId: string) => {
-    await StorageService.deletePayment(paymentId);
+    await withErrorAlert(() => StorageService.deletePayment(paymentId));
     setPayments((prev) => prev.filter((p) => p.id !== paymentId));
   };
 
@@ -115,7 +127,7 @@ function DomusRentDashboard() {
 
   // --- Handlers: Tenants ---
   const handleSaveTenant = async (tenant: Tenant) => {
-    const saved = await StorageService.saveTenant(tenant);
+    const saved = await withErrorAlert(() => StorageService.saveTenant(tenant));
     setTenants((prev) => {
       const idx = prev.findIndex((t) => t.id === saved.id || t.id === tenant.id);
       if (idx >= 0) {
@@ -128,14 +140,14 @@ function DomusRentDashboard() {
   };
 
   const handleArchiveTenant = async (tenantId: string) => {
-    await StorageService.archiveTenant(tenantId);
-    setTenants((prev) =>
-      prev.map((t) => (t.id === tenantId ? { ...t, is_active: false } : t))
-    );
+    const tenant = tenants.find((t) => t.id === tenantId);
+    if (!tenant) return;
+    const saved = await withErrorAlert(() => StorageService.archiveTenant(tenant));
+    setTenants((prev) => prev.map((t) => (t.id === tenantId ? saved : t)));
   };
 
   const handleDeleteTenant = async (tenantId: string) => {
-    await StorageService.deleteTenant(tenantId);
+    await withErrorAlert(() => StorageService.deleteTenant(tenantId));
     setTenants((prev) => prev.filter((t) => t.id !== tenantId));
   };
 
@@ -158,7 +170,7 @@ function DomusRentDashboard() {
 
   // --- Handlers: Expenses ---
   const handleSaveExpense = async (expense: HouseExpense) => {
-    const saved = await StorageService.saveExpense(expense);
+    const saved = await withErrorAlert(() => StorageService.saveExpense(expense));
     setExpenses((prev) => {
       const idx = prev.findIndex((e) => e.id === saved.id || e.id === expense.id);
       if (idx >= 0) {
@@ -171,7 +183,7 @@ function DomusRentDashboard() {
   };
 
   const handleDeleteExpense = async (expenseId: string) => {
-    await StorageService.deleteExpense(expenseId);
+    await withErrorAlert(() => StorageService.deleteExpense(expenseId));
     setExpenses((prev) => prev.filter((e) => e.id !== expenseId));
   };
 
@@ -229,6 +241,22 @@ function DomusRentDashboard() {
 
       {/* Main Content */}
       <main className="main-content">
+        {dataError && (
+          <div
+            role="alert"
+            style={{
+              marginBottom: 16,
+              padding: '10px 14px',
+              borderRadius: 'var(--radius-md)',
+              background: 'rgba(244, 63, 94, 0.12)',
+              border: '1px solid rgba(244, 63, 94, 0.4)',
+              color: '#fda4af',
+              fontSize: '0.85rem',
+            }}
+          >
+            {dataError}
+          </div>
+        )}
         {loading ? (
           <div style={{ textAlign: 'center', padding: '60px 0', color: 'var(--text-secondary)' }}>
             Caricamento gestionale...
