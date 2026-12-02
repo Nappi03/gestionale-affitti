@@ -21,7 +21,8 @@ function appendToCsv(row) {
     fs.writeFileSync(CSV_FILE, header, 'utf8');
   }
   const cleanPreview = (row.preview || '').replace(/[\r\n;]/g, ' ').slice(0, 100);
-  const line = `${row.date};+${row.phone};"${row.name}";"${row.zone}";${row.listings};"${row.price}";${row.status};"${cleanPreview}"\n`;
+  const location = row.city ? `${row.zone || ''}, ${row.city}`.replace(/^,\s*/, '') : (row.zone || '');
+  const line = `${row.date};+${row.phone};"${row.name}";"${location}";${row.listings};"${row.price}";${row.status};"${cleanPreview}"\n`;
   fs.appendFileSync(CSV_FILE, line, 'utf8');
 }
 
@@ -57,39 +58,54 @@ function getRandomInt(min, max) {
 // es. "GIUSEPPE" -> "Giuseppe", "Luigi Nappi" -> "Luigi"
 function cleanLeadName(rawName) {
   if (!rawName) return '';
-  const cleaned = rawName.trim().replace(/[^a-zA-ZàèéìòùÀÈÉÌÒÙ\s]/g, '');
+  const cleaned = rawName
+    .replace(/^Privato\s*-\s*/i, '')
+    .trim()
+    .replace(/[^a-zA-ZàèéìòùÀÈÉÌÒÙ\s]/g, '');
   const words = cleaned.split(/\s+/).filter(Boolean);
   if (words.length === 0) return '';
   const first = words[0];
-  return first.charAt(0).toUpperCase() + first.slice(1).toLowerCase();
+  const formatted = first.charAt(0).toUpperCase() + first.slice(1).toLowerCase();
+
+  const invalidNames = [
+    'privato', 'proprietario', 'inserzionista', 'utente', 'cliente', 'admin',
+    'casa', 'casandreadoria', 'home', 'holiday', 'info', 'staff', 'studio'
+  ];
+  if (invalidNames.includes(formatted.toLowerCase()) || formatted.toLowerCase().startsWith('casa')) {
+    return '';
+  }
+
+  return formatted;
 }
 
 // FILTRO DI QUALITÀ ANTI-SEGNALAZIONE:
 // Salta attività commerciali, svapo, agenzie, B&B o case vacanze che segnalano spam
 function checkLeadQuality(lead) {
-  const textToCheck = `${lead.name || ''} ${lead.title || ''} ${lead.zone || ''}`.toLowerCase();
-  const blacklistedKeywords = [
-    'svapo', 'vape', 'negozio', 'store', 'shop', 'agenzia', 'immobiliare',
-    'holiday', 'home', 'b&b', 'bed and breakfast', 'residence', 'hotel',
-    'rooms', 'suite', 'relais', 'affittacamere', 'grazie', 'wathsapp', 'whatsapp',
-    'contatto', 'srl', 'snc', 'sas', 'spa', 'servizi', 'realty', 'studio'
-  ];
+  const textToCheck = `${lead.name || ''} ${lead.title || ''} ${lead.zone || ''} ${lead.city || ''}`.toLowerCase();
+  
+  // Regex a parola esatta (\b) per evitare falsi positivi su quartieri come 'Buon Pastore' o 'Santa Maria delle Grazie'
+  const blacklistedRegex = /\b(svapo|vape|negozio|store|shop|agenzia|immobiliare|holiday|b&b|bed and breakfast|residence|hotel|rooms|suite|relais|affittacamere|whatsapp|wathsapp|realty|studio)\b/i;
+  const match = textToCheck.match(blacklistedRegex);
+  if (match) {
+    return { valid: false, reason: `Struttura ricettiva/commerciale (${match[0]})` };
+  }
 
-  for (const kw of blacklistedKeywords) {
-    if (textToCheck.includes(kw)) {
-      return { valid: false, reason: `Struttura ricettiva/commerciale (${kw})` };
-    }
+  // Società o sigle che richiedono corrispondenza esatta di parola (evita falsi positivi su 'spagnoli', 'spaccata', 'spartaco')
+  const exactAcronymRegex = /\b(srl|s\.r\.l\.|snc|s\.n\.c\.|sas|s\.a\.s\.|spa|s\.p\.a\.)\b/i;
+  const acronymMatch = textToCheck.match(exactAcronymRegex);
+  if (acronymMatch) {
+    return { valid: false, reason: `Società commerciale (${acronymMatch[0]})` };
   }
 
   const cleanName = cleanLeadName(lead.name);
   if (!cleanName || cleanName.length < 2) {
-    return { valid: false, reason: 'Nome non valido o assente' };
+    return { valid: false, reason: 'Nome proprio non valido o assente' };
   }
 
   return { valid: true, cleanName };
 }
 
-// Generatore Spintax: NESSUN link diretto, tono amichevole, nome pulito
+// Generatore Spintax Nazionale: NESSUN link diretto, tono amichevole, nome pulito, adatto a tutta Italia
 function generateMessage(lead, cleanName) {
   const greetings = ['Ciao', 'Buongiorno', 'Salve'];
   const greeting = greetings[Math.floor(Math.random() * greetings.length)];
@@ -102,8 +118,10 @@ function generateMessage(lead, cleanName) {
   const disclaimer = disclaimers[Math.floor(Math.random() * disclaimers.length)];
 
   const intros = [
-    `Sono uno sviluppatore qui a Napoli e ho creato un gestionale semplicissimo per smartphone per chi affitta stanze a studenti:`,
-    `Sono uno sviluppatore di Napoli e ho realizzato una schermata per cellulare pensata proprio per chi fitta stanze a studenti:`
+    `Sono uno sviluppatore software e ho creato una web app semplicissima da smartphone per chi affitta stanze a studenti o lavoratori:`,
+    `Sono uno sviluppatore indipendente e ho realizzato una schermata per cellulare pensata per facilitare chi affitta stanze:`,
+    `Sono un programmatore e ho sviluppato un gestionale super semplice da smartphone dedicato a chi affitta stanze:`,
+    `Sono uno sviluppatore software e ho creato uno strumento leggerissimo da cellulare per chi gestisce stanze in affitto:`
   ];
   const intro = intros[Math.floor(Math.random() * intros.length)];
 
@@ -167,11 +185,15 @@ async function runOutreach() {
 
   const totalLeads = leads.length;
   const alreadySent = Object.keys(progress.sent).length;
+  const failedCount = Object.keys(progress.failed || {}).length;
+  const skippedCount = Object.keys(progress.skipped || {}).length;
   const remaining = leads.filter(l => !progress.sent[l.phone] && !progress.failed[l.phone] && !(progress.skipped && progress.skipped[l.phone]));
 
   console.log(`📊 STATO CAMPAGNA:`);
-  console.log(`   - Totale proprietari qualificati: ${totalLeads}`);
+  console.log(`   - Totale proprietari in lista:   ${totalLeads}`);
   console.log(`   - Già contattati finora:          ${alreadySent}`);
+  console.log(`   - Errori / Non su WhatsApp:      ${failedCount}`);
+  console.log(`   - Scartati dai filtri qualità:   ${skippedCount}`);
   console.log(`   - Inviati oggi (${todayStr}):      ${sentToday} / ${DAILY_LIMIT}`);
   console.log(`   - Limite massimo rimasto oggi:    ${allowedRemainingToday} messaggi`);
   console.log(`   - Contatti ancora da processare:  ${remaining.length}\n`);
@@ -267,7 +289,7 @@ async function runOutreach() {
 
     console.log(`\n------------------------------------------------------------------`);
     console.log(`[${currentNumber}/${batchSize}] 👤 Contatto Privato: ${cleanName} (Originale: ${lead.name})`);
-    console.log(`   📞 Telefono: +${lead.phone} | Zona: ${lead.zone} | Stanze: ${lead.numListings}`);
+    console.log(`   📞 Telefono: +${lead.phone} | Città: ${lead.city || 'Italia'} (${lead.zone}) | Stanze: ${lead.numListings}`);
     console.log(`------------------------------------------------------------------`);
 
     try {
@@ -299,6 +321,7 @@ async function runOutreach() {
           date: new Date().toLocaleString('it-IT'),
           phone: lead.phone,
           name: lead.name,
+          city: lead.city,
           zone: lead.zone,
           listings: lead.numListings,
           price: lead.price,
@@ -335,6 +358,7 @@ async function runOutreach() {
       progress.sent[lead.phone] = {
         name: lead.name,
         cleanName: cleanName,
+        city: lead.city,
         zone: lead.zone,
         date: new Date().toISOString(),
         messagePreview: msg.slice(0, 80) + '...'
@@ -344,6 +368,7 @@ async function runOutreach() {
         date: new Date().toLocaleString('it-IT'),
         phone: lead.phone,
         name: lead.name,
+        city: lead.city,
         zone: lead.zone,
         listings: lead.numListings,
         price: lead.price,
@@ -364,6 +389,7 @@ async function runOutreach() {
       console.error(`❌ Errore durante l'invio a ${lead.name} (+${lead.phone}):`, err.message);
       progress.failed[lead.phone] = {
         name: lead.name,
+        city: lead.city,
         error: err.message,
         date: new Date().toISOString()
       };
@@ -372,6 +398,7 @@ async function runOutreach() {
         date: new Date().toLocaleString('it-IT'),
         phone: lead.phone,
         name: lead.name,
+        city: lead.city,
         zone: lead.zone,
         listings: lead.numListings,
         price: lead.price,
