@@ -248,7 +248,7 @@ export const PaymentsArchiveView: FC<PaymentsArchiveViewProps> = ({
             <span>Riepilogo Totali per Studente {selectedYear === 'all' ? '(Tutti gli Anni)' : `(${selectedYear})`}</span>
           </h3>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: 10 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(240px, 100%), 1fr))', gap: 10 }}>
             {studentBreakdownList.map(([name, data]) => {
               const rObj = rooms.find(r => r.id === data.roomId);
               const roomColor = rObj?.accentHex || '#6366f1';

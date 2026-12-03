@@ -18,6 +18,32 @@ export function generateLicenseKey(): string {
   return `DOMUS-${hex.match(/.{4}/g)!.join('-')}`;
 }
 
+// Copia locale dell'ultima licenza verificata: serve ad aprire l'app in sola lettura
+// quando il database non risponde. Il database resta l'unico a decidere sulle scritture.
+const LICENSE_CACHE_PREFIX = 'domus_license_cache_v1_';
+
+function readCachedLicense(key: string): AppLicense | null {
+  try {
+    const raw = localStorage.getItem(LICENSE_CACHE_PREFIX + key);
+    if (!raw) return null;
+    const license = JSON.parse(raw) as AppLicense;
+    const today = new Date().toISOString().split('T')[0];
+    if (license.expires_at && license.expires_at < today) return null;
+    return license;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedLicense(key: string, license: AppLicense | null): void {
+  try {
+    if (license) localStorage.setItem(LICENSE_CACHE_PREFIX + key, JSON.stringify(license));
+    else localStorage.removeItem(LICENSE_CACHE_PREFIX + key);
+  } catch {
+    // storage non disponibile: la cache è solo una comodità
+  }
+}
+
 function client() {
   const supabase = getSupabase();
   if (!supabase) throw new Error('Database non configurato.');
@@ -73,11 +99,15 @@ export class LicenseService {
 
     const { data, error } = await client().rpc('verify_license', { p_key: key });
     if (error) {
+      const cached = readCachedLicense(key);
+      if (cached) return { valid: true, status: 'active', license: cached };
       throw new Error(`Impossibile verificare la licenza: ${error.message}`);
     }
 
     const status = (data?.status || 'not_found') as LicenseStatus;
     const license = data?.license ? toLicense(data.license) : undefined;
+    // solo le licenze attive restano disponibili offline (sospese/scadute vengono rimosse)
+    writeCachedLicense(key, status === 'active' && license ? license : null);
 
     switch (status) {
       case 'active':

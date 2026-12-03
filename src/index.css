@@ -480,7 +480,7 @@ button, input, select, textarea {
 /* 2 Rooms Spotlight Section */
 .rooms-spotlight-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr));
   gap: 20px;
   margin-bottom: 28px;
 }
@@ -1254,3 +1254,22 @@ button, input, select, textarea {
   }
 }
 
+
+.btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* Telefoni: la riga in alto (logo + stato + due pulsanti) deve stare nello schermo */
+@media (max-width: 480px) {
+  .cloud-status-badge .status-label,
+  .btn-quick-action svg {
+    display: none;
+  }
+}
+
+@media (max-width: 360px) {
+  .brand-logo-icon {
+    display: none;
+  }
+}

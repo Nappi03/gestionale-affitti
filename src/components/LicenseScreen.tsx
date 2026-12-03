@@ -11,7 +11,33 @@ import {
 import { useLicense } from '../context/LicenseContext';
 
 export const LicenseScreen: FC = () => {
-  const { license, status } = useLicense();
+  const { license, status, connectionError } = useLicense();
+
+  // --- STATO 0: SERVER NON RAGGIUNGIBILE (il link può essere corretto) ---
+  if (connectionError) {
+    return (
+      <div style={{
+        minHeight: '100dvh',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: '24px 16px',
+        background: 'var(--bg-app)',
+      }}>
+        <div className="glass-card" role="alert" style={{ width: '100%', maxWidth: 420, padding: '32px 24px', textAlign: 'center' }}>
+          <h2 style={{ fontSize: '1.3rem', color: '#ffffff', marginBottom: 10 }}>
+            Server non raggiungibile
+          </h2>
+          <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', lineHeight: 1.5, marginBottom: 20 }}>
+            Non è stato possibile verificare il tuo accesso. Controlla la connessione e riprova tra poco: il tuo link resta valido.
+          </p>
+          <button type="button" className="btn btn-primary" onClick={() => window.location.reload()}>
+            Riprova
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   // --- STATO 1: LICENZA SOSPESA O SCADUTA (KILL SWITCH) ---
   const isSuspendedOrExpired = status === 'suspended' || status === 'expired';

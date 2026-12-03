@@ -9,6 +9,8 @@ interface LicenseContextType {
   loading: boolean;
   isAdmin: boolean;
   errorMessage: string | null;
+  /** true se non è stato possibile contattare il server e non c'è una copia locale */
+  connectionError: boolean;
   loginWithKey: (key: string) => Promise<{ success: boolean; error?: string }>;
   logout: () => void;
   refreshLicenseStatus: () => Promise<void>;
@@ -22,10 +24,12 @@ export const LicenseProvider: FC<{ children: ReactNode }> = ({ children }) => {
   const [status, setStatus] = useState<'active' | 'suspended' | 'expired' | 'not_found' | 'demo' | 'admin' | null>(null);
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [connectionError, setConnectionError] = useState(false);
 
   const checkLicense = async (key: string): Promise<boolean> => {
     try {
       const res = await LicenseService.verifyLicense(key);
+      setConnectionError(false);
       setStatus(res.status);
       setLicense(res.license || null);
       setLicenseKey(key.trim().toUpperCase());
@@ -38,6 +42,7 @@ export const LicenseProvider: FC<{ children: ReactNode }> = ({ children }) => {
         return false;
       }
     } catch (e: any) {
+      setConnectionError(true);
       setErrorMessage(e.message || 'Errore durante la verifica della licenza.');
       return false;
     }
@@ -117,6 +122,7 @@ export const LicenseProvider: FC<{ children: ReactNode }> = ({ children }) => {
         loading,
         isAdmin,
         errorMessage,
+        connectionError,
         loginWithKey,
         logout,
         refreshLicenseStatus,

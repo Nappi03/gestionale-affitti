@@ -1,6 +1,7 @@
 import { useState, useEffect, type FC } from 'react';
 import { X, CreditCard, Save } from 'lucide-react';
 import type { Payment, Room, Tenant } from '../types';
+import { useSavingGuard } from '../utils/useSavingGuard';
 import { getRoomName } from '../services/storageService';
 
 interface PaymentModalProps {
@@ -37,6 +38,8 @@ export const PaymentModal: FC<PaymentModalProps> = ({
     'Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno',
     'Luglio', 'Agosto', 'Settembre', 'Ottobre', 'Novembre', 'Dicembre'
   ];
+
+  const { saving, runOnce } = useSavingGuard();
 
   useEffect(() => {
     const t = initialTenant || activeTenants[0];
@@ -78,7 +81,7 @@ export const PaymentModal: FC<PaymentModalProps> = ({
     const mNum = Number(mStr);
     const label = `${monthNames[mNum - 1]} ${yNum}`;
 
-    try {
+    await runOnce(async () => {
       await onSave({
       id: `pay-${Date.now()}`,
       tenant_id: currentSelectedTenant.id,
@@ -93,9 +96,9 @@ export const PaymentModal: FC<PaymentModalProps> = ({
       notes,
       });
       onClose();
-    } catch {
+    }).catch(() => {
       // errore già mostrato all'utente: la finestra resta aperta con i dati inseriti
-    }
+    });
   };
 
   return (
@@ -224,9 +227,9 @@ export const PaymentModal: FC<PaymentModalProps> = ({
             <button type="button" className="btn btn-secondary" style={{ flex: 1 }} onClick={onClose}>
               Annulla
             </button>
-            <button id="btn-submit-payment" type="submit" className="btn btn-success" style={{ flex: 1.5 }}>
+            <button id="btn-submit-payment" type="submit" disabled={saving} className="btn btn-success" style={{ flex: 1.5 }}>
               <Save size={16} />
-              <span>Conferma & Salva Pagamento</span>
+              <span>{saving ? 'Salvataggio...' : 'Conferma & Salva Pagamento'}</span>
             </button>
           </div>
         </form>

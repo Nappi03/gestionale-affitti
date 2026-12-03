@@ -14,6 +14,7 @@ import {
   UserPlus
 } from 'lucide-react';
 import type { Tenant, Payment, Room } from '../types';
+import { whatsappUrl } from '../utils/phoneUtils';
 import { formatDate } from '../utils/dateUtils';
 
 interface CurrentPaymentsViewProps {
@@ -303,7 +304,7 @@ export const CurrentPaymentsView: FC<CurrentPaymentsViewProps> = ({
             Nessuno studente corrisponde ai filtri selezionati.
           </div>
         ) : (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(360px, 1fr))', gap: 20 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(360px, 100%), 1fr))', gap: 20 }}>
             {displayedTenants.map((tenant) => {
               const payment = getTenantPaymentForMonth(tenant.id, monthKey);
               const isPaid = !!payment;
@@ -461,11 +462,12 @@ export const CurrentPaymentsView: FC<CurrentPaymentsViewProps> = ({
 
                     {tenant.phone && (
                       <a
-                        href={`https://wa.me/${tenant.phone.replace(/[^0-9]/g, '')}?text=${encodeURIComponent(
+                        href={whatsappUrl(
+                          tenant.phone,
                           isPaid 
                             ? `Ciao ${tenant.name.split(' ')[0]}, ti confermo che ho ricevuto regolarmente l'affitto di ${monthLabel} (€${payment.amount}). Grazie mille!`
                             : `Ciao ${tenant.name.split(' ')[0]}, ti ricordo il pagamento dell'affitto di ${monthLabel} pari a €${tenant.monthly_rent}. Fammi sapere appena effettui il bonifico, grazie!`
-                        )}`}
+                        )}
                         target="_blank"
                         rel="noreferrer"
                         className="btn btn-secondary btn-sm"

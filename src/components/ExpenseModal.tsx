@@ -1,6 +1,7 @@
 import { useState, useEffect, type FC } from 'react';
 import { X, Receipt, Save, Users, Calculator, Check, AlertCircle } from 'lucide-react';
 import type { HouseExpense, Room, Tenant, ExpenseSplit } from '../types';
+import { useSavingGuard } from '../utils/useSavingGuard';
 import { getRoomName, getRoomColor } from '../services/storageService';
 
 interface ExpenseModalProps {
@@ -33,6 +34,8 @@ export const ExpenseModal: FC<ExpenseModalProps> = ({
   const [enableSplit, setEnableSplit] = useState(true);
   const [selectedTenantIds, setSelectedTenantIds] = useState<string[]>([]);
   const [customAmounts, setCustomAmounts] = useState<Record<string, number | ''>>({});
+
+  const { saving, runOnce } = useSavingGuard();
 
   useEffect(() => {
     if (!isOpen) return;
@@ -186,7 +189,7 @@ export const ExpenseModal: FC<ExpenseModalProps> = ({
       });
     }
 
-    try {
+    await runOnce(async () => {
       await onSave({
       id: expenseToEdit ? expenseToEdit.id : `e-${Date.now()}`,
       title,
@@ -198,9 +201,9 @@ export const ExpenseModal: FC<ExpenseModalProps> = ({
       created_at: expenseToEdit?.created_at,
       });
       onClose();
-    } catch {
+    }).catch(() => {
       // errore già mostrato all'utente: la finestra resta aperta con i dati inseriti
-    }
+    });
   };
 
   if (!isOpen) return null;
@@ -553,9 +556,9 @@ export const ExpenseModal: FC<ExpenseModalProps> = ({
           <button type="button" className="btn btn-secondary" style={{ flex: 1 }} onClick={onClose}>
             Annulla
           </button>
-          <button form="expense-form" type="submit" className="btn btn-primary" style={{ flex: 1.5 }}>
+          <button form="expense-form" type="submit" disabled={saving} className="btn btn-primary" style={{ flex: 1.5 }}>
             <Save size={16} />
-            <span>{expenseToEdit ? 'Aggiorna Spesa' : 'Salva Spesa'}</span>
+            <span>{saving ? 'Salvataggio...' : expenseToEdit ? 'Aggiorna Spesa' : 'Salva Spesa'}</span>
           </button>
         </div>
       </div>

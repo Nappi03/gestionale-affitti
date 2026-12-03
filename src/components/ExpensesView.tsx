@@ -15,6 +15,7 @@ import {
   RotateCcw
 } from 'lucide-react';
 import type { HouseExpense, Room, Tenant } from '../types';
+import { whatsappUrl } from '../utils/phoneUtils';
 import { formatDate } from '../utils/dateUtils';
 import { getRoomName, getRoomColor } from '../services/storageService';
 
@@ -486,7 +487,7 @@ export const ExpensesView: FC<ExpensesViewProps> = ({
                         </span>
                       </div>
 
-                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 12 }}>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(280px, 100%), 1fr))', gap: 12 }}>
                         {splits.map(split => {
                           const tenantObj = tenants.find(t => t.id === split.tenant_id);
                           const studentPhone = tenantObj?.phone;
@@ -606,11 +607,12 @@ export const ExpensesView: FC<ExpensesViewProps> = ({
                                   {/* WhatsApp Quick Message */}
                                   {studentPhone && (
                                     <a
-                                      href={`https://wa.me/${studentPhone.replace(/[^0-9]/g, '')}?text=${encodeURIComponent(
+                                      href={whatsappUrl(
+                                        studentPhone,
                                         split.is_paid
                                           ? `Ciao ${split.tenant_name.split(' ')[0]}, ti confermo di aver ricevuto la tua quota di €${split.amount} per la spesa "${expense.title}". Grazie!`
                                           : `Ciao ${split.tenant_name.split(' ')[0]}, ti ricordo la tua quota per la spesa "${expense.title}" pari a €${split.amount}. Fammi sapere appena fai il bonifico, grazie!`
-                                      )}`}
+                                      )}
                                       target="_blank"
                                       rel="noreferrer"
                                       className="btn btn-secondary btn-icon btn-sm"

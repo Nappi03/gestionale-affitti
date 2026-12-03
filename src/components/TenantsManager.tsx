@@ -12,6 +12,7 @@ import {
   MessageSquare
 } from 'lucide-react';
 import type { Tenant, Room, RoomId } from '../types';
+import { whatsappUrl } from '../utils/phoneUtils';
 import { formatDate } from '../utils/dateUtils';
 
 interface TenantsManagerProps {
@@ -190,7 +191,7 @@ export const TenantsManager: FC<TenantsManagerProps> = ({
                 </button>
               </div>
             ) : (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(360px, 1fr))', gap: 20 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(360px, 100%), 1fr))', gap: 20 }}>
                 {roomStudents.map((tenant) => (
                   <div
                     key={tenant.id}
@@ -291,7 +292,7 @@ export const TenantsManager: FC<TenantsManagerProps> = ({
                             </div>
 
                             <a
-                              href={`https://wa.me/${tenant.phone.replace(/[^0-9]/g, '')}`}
+                              href={whatsappUrl(tenant.phone)}
                               target="_blank"
                               rel="noreferrer"
                               style={{ color: '#25D366', display: 'flex', alignItems: 'center', gap: 4, textDecoration: 'none', fontSize: '0.76rem' }}

@@ -1,6 +1,7 @@
 import { useState, useEffect, type FC } from 'react';
 import { X, UserPlus, Save } from 'lucide-react';
 import type { Tenant, Room, RoomId } from '../types';
+import { useSavingGuard } from '../utils/useSavingGuard';
 
 interface TenantModalProps {
   isOpen: boolean;
@@ -28,6 +29,8 @@ export const TenantModal: FC<TenantModalProps> = ({
   const [startDate, setStartDate] = useState('2026-10-01');
   const [endDate, setEndDate] = useState('2027-07-31');
   const [notes, setNotes] = useState('');
+
+  const { saving, runOnce } = useSavingGuard();
 
   useEffect(() => {
     if (tenantToEdit) {
@@ -73,7 +76,7 @@ export const TenantModal: FC<TenantModalProps> = ({
       return;
     }
 
-    try {
+    await runOnce(async () => {
       await onSave({
       id: tenantToEdit ? tenantToEdit.id : `t-${Date.now()}`,
       name,
@@ -88,9 +91,9 @@ export const TenantModal: FC<TenantModalProps> = ({
       notes,
       });
       onClose();
-    } catch {
+    }).catch(() => {
       // errore già mostrato all'utente: la finestra resta aperta con i dati inseriti
-    }
+    });
   };
 
   return (
@@ -265,9 +268,9 @@ export const TenantModal: FC<TenantModalProps> = ({
             <button type="button" className="btn btn-secondary" style={{ flex: 1 }} onClick={onClose}>
               Annulla
             </button>
-            <button id="btn-submit-tenant" type="submit" className="btn btn-primary" style={{ flex: 1.5 }}>
+            <button id="btn-submit-tenant" type="submit" disabled={saving} className="btn btn-primary" style={{ flex: 1.5 }}>
               <Save size={16} />
-              <span>{tenantToEdit ? 'Aggiorna Dati' : 'Salva Studente'}</span>
+              <span>{saving ? 'Salvataggio...' : tenantToEdit ? 'Aggiorna Dati' : 'Salva Studente'}</span>
             </button>
           </div>
         </form>

@@ -21,6 +21,7 @@ import {
 import { LicenseService, generateLicenseKey } from '../services/licenseService';
 import { generateRooms } from '../services/storageService';
 import type { AppLicense } from '../types';
+import { whatsappUrl } from '../utils/phoneUtils';
 
 interface AdminLicensesModalProps {
   isOpen?: boolean;
@@ -931,9 +932,10 @@ export const AdminLicensesModal: FC<AdminLicensesModalProps> = ({
                           {/* Numero WhatsApp Cliente con link diretto */}
                           {lic.contact_phone ? (
                             <a
-                              href={`https://wa.me/${cleanClientPhone.startsWith('39') ? cleanClientPhone : `39${cleanClientPhone}`}?text=${encodeURIComponent(
+                              href={whatsappUrl(
+                                lic.contact_phone || '',
                                 `Buongiorno ${lic.client_name}, ti contatto da DomusRent per informazioni sul tuo gestionale.`
-                              )}`}
+                              )}
                               target="_blank"
                               rel="noreferrer"
                               style={{ 
@@ -993,9 +995,10 @@ export const AdminLicensesModal: FC<AdminLicensesModalProps> = ({
                         {/* WhatsApp Chat button with client if phone exists */}
                         {cleanClientPhone && (
                           <a
-                            href={`https://wa.me/${cleanClientPhone.startsWith('39') ? cleanClientPhone : `39${cleanClientPhone}`}?text=${encodeURIComponent(
+                            href={whatsappUrl(
+                              lic.contact_phone || '',
                               `Buongiorno ${lic.client_name}, ti contatto da DomusRent.`
-                            )}`}
+                            )}
                             target="_blank"
                             rel="noreferrer"
                             className="btn btn-secondary btn-sm"
