@@ -2,6 +2,7 @@ import { useState, useEffect, type FC } from 'react';
 import { X, UserPlus, Save } from 'lucide-react';
 import type { Tenant, Room, RoomId } from '../types';
 import { useSavingGuard } from '../utils/useSavingGuard';
+import { defaultStayDates } from '../utils/dateUtils';
 
 interface TenantModalProps {
   isOpen: boolean;
@@ -26,8 +27,8 @@ export const TenantModal: FC<TenantModalProps> = ({
   const [roomId, setRoomId] = useState<RoomId>(() => preselectedRoomId || rooms[0]?.id || 'room-1');
   const [monthlyRent, setMonthlyRent] = useState<number | ''>(300);
   const [depositAmount, setDepositAmount] = useState<number | ''>(100);
-  const [startDate, setStartDate] = useState('2026-10-01');
-  const [endDate, setEndDate] = useState('2027-07-31');
+  const [startDate, setStartDate] = useState(() => defaultStayDates().start);
+  const [endDate, setEndDate] = useState(() => defaultStayDates().end);
   const [notes, setNotes] = useState('');
 
   const { saving, runOnce } = useSavingGuard();
@@ -52,8 +53,9 @@ export const TenantModal: FC<TenantModalProps> = ({
       setRoomId(targetRoom);
       setMonthlyRent(rObj?.defaultRent || 300);
       setDepositAmount(100);
-      setStartDate('2026-10-01');
-      setEndDate('2027-07-31');
+      const stay = defaultStayDates();
+      setStartDate(stay.start);
+      setEndDate(stay.end);
       setNotes('');
     }
   }, [tenantToEdit, preselectedRoomId, isOpen, rooms]);
@@ -154,7 +156,6 @@ export const TenantModal: FC<TenantModalProps> = ({
                     onClick={() => handleRoomChange(room.id)}
                   >
                     <strong style={{ fontSize: '1rem', color: isSelected ? accentColor : '#ffffff' }}>{room.name}</strong>
-                    <span style={{ fontSize: '0.74rem', opacity: 0.85 }}>Canone base €{room.defaultRent}/mese</span>
                   </button>
                 );
               })}

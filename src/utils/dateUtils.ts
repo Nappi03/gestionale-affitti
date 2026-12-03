@@ -10,6 +10,15 @@ export function localToday(now = new Date()): string {
   return `${y}-${m}-${d}`;
 }
 
+/**
+ * Date proposte per un nuovo inquilino: da oggi al primo 31 luglio (fine anno accademico)
+ * che sia ad almeno tre mesi di distanza.
+ */
+export function defaultStayDates(now = new Date()): { start: string; end: string } {
+  const endYear = now.getMonth() <= 3 ? now.getFullYear() : now.getFullYear() + 1;
+  return { start: localToday(now), end: `${endYear}-07-31` };
+}
+
 export function formatDate(dateStr?: string | null): string {
   if (!dateStr) return '-';
 

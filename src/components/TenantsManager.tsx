@@ -108,10 +108,10 @@ export const TenantsManager: FC<TenantsManagerProps> = ({
                 <BedDouble size={18} color={room.accentHex} />
               </div>
               <div className="stat-value" style={{ color: room.accentHex }}>
-                {roomStudents.length} studenti
+                {roomStudents.length} {roomStudents.length === 1 ? 'studente' : 'studenti'}
               </div>
               <div className="stat-subtext">
-                Canone base €{room.defaultRent}/m
+                €{roomStudents.reduce((sum, t) => sum + (Number(t.monthly_rent) || 0), 0)}/mese
               </div>
             </div>
           );
@@ -164,7 +164,7 @@ export const TenantsManager: FC<TenantsManagerProps> = ({
                   {room.name}
                 </span>
                 <span style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
-                  ({roomStudents.length} studenti assegnati • Canone base €{room.defaultRent}/mese)
+                  ({roomStudents.length} {roomStudents.length === 1 ? 'studente assegnato' : 'studenti assegnati'} • €{roomStudents.reduce((sum, t) => sum + (Number(t.monthly_rent) || 0), 0)}/mese)
                 </span>
               </div>
 

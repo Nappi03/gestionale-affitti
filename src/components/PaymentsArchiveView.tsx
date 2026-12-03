@@ -117,7 +117,7 @@ export const PaymentsArchiveView: FC<PaymentsArchiveViewProps> = ({
             </div>
           </div>
 
-          <div style={{ display: 'flex', gap: 8 }}>
+          <div className="no-print" style={{ display: 'flex', gap: 8 }}>
             <button className="btn btn-secondary btn-sm" onClick={handlePrint} title="Stampa o esporta PDF">
               <Printer size={14} />
               <span className="btn-text-full">Stampa Resoconto</span>
@@ -185,7 +185,7 @@ export const PaymentsArchiveView: FC<PaymentsArchiveViewProps> = ({
       </div>
 
       {/* Filter Toolbar - Modern Mobile Friendly Design */}
-      <div className="glass-card archive-filters-card" style={{ padding: '16px 18px', marginBottom: 20 }}>
+      <div className="glass-card archive-filters-card no-print" style={{ padding: '16px 18px', marginBottom: 20 }}>
         <div className="archive-filters-grid">
           {/* Row 1: Anno e Camera */}
           <div className="archive-filters-row">
@@ -394,7 +394,7 @@ export const PaymentsArchiveView: FC<PaymentsArchiveViewProps> = ({
                     <th style={{ padding: '12px 14px' }}>Metodo</th>
                     <th style={{ padding: '12px 14px' }}>Note / Causale</th>
                     <th style={{ padding: '12px 14px', textAlign: 'right' }}>Importo</th>
-                    <th style={{ padding: '12px 14px', textAlign: 'right' }}>Azioni</th>
+                    <th className="no-print" style={{ padding: '12px 14px', textAlign: 'right' }}>Azioni</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -446,7 +446,7 @@ export const PaymentsArchiveView: FC<PaymentsArchiveViewProps> = ({
                         €{Number(p.amount).toFixed(2)}
                       </td>
 
-                      <td style={{ padding: '12px 14px', textAlign: 'right' }}>
+                      <td className="no-print" style={{ padding: '12px 14px', textAlign: 'right' }}>
                         <button
                           className="btn btn-danger btn-icon btn-sm"
                           title="Elimina registrazione"

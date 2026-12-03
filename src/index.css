@@ -1273,3 +1273,44 @@ button, input, select, textarea {
     display: none;
   }
 }
+
+/* Stampa / PDF del resoconto: fondo bianco, testo scuro, senza comandi */
+@media print {
+  .navbar,
+  .no-print,
+  .modal-overlay,
+  main > [role='status'],
+  main > [role='alert'] {
+    display: none !important;
+  }
+
+  *,
+  *::before,
+  *::after {
+    color: #111 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    animation: none !important;
+    border-color: #ccc !important;
+  }
+
+  html,
+  body {
+    background: #fff !important;
+  }
+
+  .archive-mobile-cards {
+    display: none !important;
+  }
+
+  .archive-desktop-table {
+    display: block !important;
+    overflow: visible !important;
+  }
+
+  tr,
+  .stat-card {
+    break-inside: avoid;
+  }
+}
