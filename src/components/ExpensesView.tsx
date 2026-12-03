@@ -15,6 +15,7 @@ import {
   RotateCcw
 } from 'lucide-react';
 import type { HouseExpense, Room, Tenant } from '../types';
+import { localToday } from '../utils/dateUtils';
 import { whatsappUrl } from '../utils/phoneUtils';
 import { formatDate } from '../utils/dateUtils';
 import { getRoomName, getRoomColor } from '../services/storageService';
@@ -39,7 +40,7 @@ export const ExpensesView: FC<ExpensesViewProps> = ({
   onDeleteExpense,
 }) => {
   const currentYear = new Date().getFullYear();
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = localToday();
 
   const [selectedYear, setSelectedYear] = useState<string>(String(currentYear));
   const [selectedCategory, setSelectedCategory] = useState<string>('all');

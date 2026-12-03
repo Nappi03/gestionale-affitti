@@ -2,6 +2,8 @@ import { useState, useEffect, type FC } from 'react';
 import { X, CreditCard, Save } from 'lucide-react';
 import type { Payment, Room, Tenant } from '../types';
 import { useSavingGuard } from '../utils/useSavingGuard';
+import { localToday } from '../utils/dateUtils';
+import { currentMonthKey, tenantMonth, formatEuro } from '../utils/rentStatus';
 import { getRoomName } from '../services/storageService';
 
 interface PaymentModalProps {
@@ -9,6 +11,8 @@ interface PaymentModalProps {
   onClose: () => void;
   onSave: (payment: Payment) => Promise<unknown> | void;
   tenants: Tenant[];
+  /** pagamenti già registrati: servono per proporre il residuo e avvisare dei doppioni */
+  payments?: Payment[];
   rooms?: Room[];
   initialTenant?: Tenant;
   initialMonthKey?: string;
@@ -20,11 +24,12 @@ export const PaymentModal: FC<PaymentModalProps> = ({
   onClose,
   onSave,
   tenants,
+  payments = [],
   rooms = [],
   initialTenant,
   initialMonthKey,
 }) => {
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = localToday();
   const activeTenants = tenants.filter(t => t.is_active);
 
   const [selectedTenantId, setSelectedTenantId] = useState<string>('');
@@ -41,17 +46,19 @@ export const PaymentModal: FC<PaymentModalProps> = ({
 
   const { saving, runOnce } = useSavingGuard();
 
+  // Importo proposto: quanto manca per saldare il mese (tutto il canone se non ha ancora pagato)
+  const suggestedAmount = (tenant: Tenant, mKey: string): number => {
+    const tm = tenantMonth(tenant, mKey, payments);
+    return tm.remaining > 0 ? tm.remaining : Number(tenant.monthly_rent) || 0;
+  };
+
   useEffect(() => {
     const t = initialTenant || activeTenants[0];
+    const mKey = initialMonthKey || currentMonthKey();
+    setMonthYear(mKey);
     if (t) {
       setSelectedTenantId(t.id);
-      setAmount(t.monthly_rent);
-    }
-
-    if (initialMonthKey) {
-      setMonthYear(initialMonthKey);
-    } else {
-      setMonthYear(new Date().toISOString().slice(0, 7)); // "YYYY-MM"
+      setAmount(suggestedAmount(t, mKey));
     }
 
     setPaymentDate(todayStr);
@@ -66,7 +73,12 @@ export const PaymentModal: FC<PaymentModalProps> = ({
   const handleTenantChange = (tenantId: string) => {
     setSelectedTenantId(tenantId);
     const t = tenants.find(item => item.id === tenantId);
-    if (t) setAmount(t.monthly_rent);
+    if (t) setAmount(suggestedAmount(t, monthYear));
+  };
+
+  const handleMonthChange = (mKey: string) => {
+    setMonthYear(mKey);
+    if (currentSelectedTenant && mKey) setAmount(suggestedAmount(currentSelectedTenant, mKey));
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -80,6 +92,19 @@ export const PaymentModal: FC<PaymentModalProps> = ({
     const yNum = Number(yStr);
     const mNum = Number(mStr);
     const label = `${monthNames[mNum - 1]} ${yNum}`;
+
+    // Avviso se per quel mese risultano già pagamenti (evita registrazioni doppie per errore)
+    const already = tenantMonth(currentSelectedTenant, monthYear, payments);
+    if (already.payments.length > 0) {
+      const ok = window.confirm(
+        `Per ${label} ${currentSelectedTenant.name} ha già versato €${formatEuro(already.paid)} ` +
+        `(canone €${formatEuro(Number(currentSelectedTenant.monthly_rent) || 0)}).
+
+` +
+        `Registrare un ulteriore pagamento di €${formatEuro(Number(amount))}?`
+      );
+      if (!ok) return;
+    }
 
     await runOnce(async () => {
       await onSave({
@@ -159,7 +184,7 @@ export const PaymentModal: FC<PaymentModalProps> = ({
                 type="month"
                 className="form-input"
                 value={monthYear}
-                onChange={(e) => setMonthYear(e.target.value)}
+                onChange={(e) => handleMonthChange(e.target.value)}
                 required
               />
             </div>

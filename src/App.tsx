@@ -357,6 +357,7 @@ function DomusRentDashboard() {
         onClose={() => setIsPaymentModalOpen(false)}
         onSave={handleSavePayment}
         tenants={tenants}
+        payments={payments}
         rooms={rooms}
         initialTenant={paymentInitialTenant}
         initialMonthKey={paymentInitialMonthKey}

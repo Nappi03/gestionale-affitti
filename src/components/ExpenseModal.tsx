@@ -1,6 +1,7 @@
 import { useState, useEffect, type FC } from 'react';
 import { X, Receipt, Save, Users, Calculator, Check, AlertCircle } from 'lucide-react';
 import type { HouseExpense, Room, Tenant, ExpenseSplit } from '../types';
+import { localToday } from '../utils/dateUtils';
 import { useSavingGuard } from '../utils/useSavingGuard';
 import { getRoomName, getRoomColor } from '../services/storageService';
 
@@ -21,7 +22,7 @@ export const ExpenseModal: FC<ExpenseModalProps> = ({
   rooms = [],
   expenseToEdit,
 }) => {
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = localToday();
   const activeTenants = tenants.filter(t => t.is_active);
 
   const [title, setTitle] = useState('');
@@ -165,6 +166,12 @@ export const ExpenseModal: FC<ExpenseModalProps> = ({
     e.preventDefault();
     if (!title || amount === '') {
       alert('Inserisci la descrizione e l’importo.');
+      return;
+    }
+
+    // Le quote dei ragazzi non possono superare la spesa (la parte mancante resta a carico del proprietario)
+    if (enableSplit && selectedTenantIds.length > 0 && splitsSum > totalAmountNum + 0.005) {
+      alert(`Le quote dei ragazzi (€${splitsSum.toFixed(2)}) superano il totale della spesa (€${totalAmountNum.toFixed(2)}). Correggi le quote o usa "Dividi in parti uguali".`);
       return;
     }
 

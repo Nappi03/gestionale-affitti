@@ -16,6 +16,7 @@ import {
 import type { Tenant, Payment, Room } from '../types';
 import { whatsappUrl } from '../utils/phoneUtils';
 import { formatDate } from '../utils/dateUtils';
+import { tenantsForMonth, tenantMonth, isRentDue, formatEuro } from '../utils/rentStatus';
 
 interface CurrentPaymentsViewProps {
   rooms: Room[];
@@ -76,28 +77,22 @@ export const CurrentPaymentsView: FC<CurrentPaymentsViewProps> = ({
   // Active tenants (persone)
   const activeTenants = tenants.filter(t => t.is_active);
 
-  // Helper to find payment for a specific tenant in the active month
-  const getTenantPaymentForMonth = (tenantId: string, mKey: string) => {
-    return payments.find(p => p.tenant_id === tenantId && p.month_key === mKey);
-  };
+  // Inquilini del mese selezionato: chi era in casa in quel periodo (anche se oggi archiviato)
+  // e chiunque abbia comunque pagato qualcosa per quel mese.
+  const monthRows = tenantsForMonth(tenants, monthKey, payments);
 
-  // Financial KPIs for the selected month calculated PER PERSONA
-  const expectedTotal = activeTenants.reduce((sum, t) => sum + (Number(t.monthly_rent) || 0), 0);
-  
-  const paidTenantsThisMonth = activeTenants.filter(t => !!getTenantPaymentForMonth(t.id, monthKey));
-  const pendingTenantsThisMonth = activeTenants.filter(t => !getTenantPaymentForMonth(t.id, monthKey));
+  // KPI del mese: atteso = canoni dovuti, incassato = somma dei pagamenti (anche acconti)
+  const expectedTotal = monthRows.reduce((sum, r) => sum + r.expected, 0);
+  const collectedTotal = monthRows.reduce((sum, r) => sum + r.paid, 0);
+  const pendingTotal = monthRows.reduce((sum, r) => sum + r.remaining, 0);
 
-  const collectedTotal = activeTenants.reduce((sum, t) => {
-    const p = getTenantPaymentForMonth(t.id, monthKey);
-    return sum + (p ? Number(p.amount) : 0);
-  }, 0);
-
-  const pendingTotal = Math.max(0, expectedTotal - collectedTotal);
+  const paidTenantsThisMonth = monthRows.filter(r => r.status === 'paid');
+  const pendingTenantsThisMonth = monthRows.filter(r => r.status !== 'paid');
 
   // Filtered tenants list
-  const displayedTenants = activeTenants.filter(t => {
-    const payment = getTenantPaymentForMonth(t.id, monthKey);
-    const isPaid = !!payment;
+  const displayedTenants = monthRows.filter(row => {
+    const t = row.tenant;
+    const isPaid = row.status === 'paid';
 
     if (filterStatus === 'pending' && isPaid) return false;
     if (filterStatus === 'paid' && !isPaid) return false;
@@ -125,6 +120,11 @@ export const CurrentPaymentsView: FC<CurrentPaymentsViewProps> = ({
     const lbl = `${monthNames[m]} ${y}`;
     return { key: k, label: lbl, short: `${monthNames[m].slice(0, 3)} ${y}` };
   });
+
+  // Righe della tabella: chi era in casa o ha pagato in almeno uno dei mesi mostrati
+  const matrixTenants = tenants.filter(t =>
+    recentMonths.some(m => isRentDue(t, m.key, payments) || payments.some(p => p.tenant_id === t.id && p.month_key === m.key))
+  );
 
   // Helper for initials
   const getInitials = (name: string) => {
@@ -163,27 +163,27 @@ export const CurrentPaymentsView: FC<CurrentPaymentsViewProps> = ({
             {/* Studenti Totali */}
             <div className="month-kpi-item">
               <span className="kpi-label">Studenti</span>
-              <strong className="kpi-val">{activeTenants.length} ragazzi</strong>
+              <strong className="kpi-val">{monthRows.length} ragazzi</strong>
             </div>
 
             {/* Quanti hanno pagato */}
-            <div className={`month-kpi-item ${pendingTenantsThisMonth.length === 0 && activeTenants.length > 0 ? 'kpi-success' : 'kpi-brand'}`}>
+            <div className={`month-kpi-item ${pendingTenantsThisMonth.length === 0 && monthRows.length > 0 ? 'kpi-success' : 'kpi-brand'}`}>
               <span className="kpi-label">Saldati</span>
               <strong className="kpi-val">
-                {paidTenantsThisMonth.length} / {activeTenants.length}
+                {paidTenantsThisMonth.length} / {monthRows.length}
               </strong>
             </div>
 
             {/* Totale Canoni Attesi */}
             <div className="month-kpi-item">
               <span className="kpi-label">Totale Atteso</span>
-              <strong className="kpi-val">€{expectedTotal}</strong>
+              <strong className="kpi-val">€{formatEuro(expectedTotal)}</strong>
             </div>
 
             {/* Incassato */}
             <div className="month-kpi-item kpi-success">
               <span className="kpi-label">Incassato</span>
-              <strong className="kpi-val text-success">€{collectedTotal}</strong>
+              <strong className="kpi-val text-success">€{formatEuro(collectedTotal)}</strong>
             </div>
 
             {/* Da Incassare */}
@@ -192,7 +192,7 @@ export const CurrentPaymentsView: FC<CurrentPaymentsViewProps> = ({
                 {pendingTotal > 0 ? 'Da Incassare' : 'Tutto Saldato ✓'}
               </span>
               <strong className={`kpi-val ${pendingTotal > 0 ? 'text-danger' : 'text-success'}`}>
-                €{pendingTotal}
+                €{formatEuro(pendingTotal)}
               </strong>
             </div>
           </div>
@@ -212,7 +212,7 @@ export const CurrentPaymentsView: FC<CurrentPaymentsViewProps> = ({
               className={`btn btn-sm ${filterStatus === 'all' ? 'btn-primary' : 'btn-secondary'}`}
               onClick={() => setFilterStatus('all')}
             >
-              Tutti ({activeTenants.length})
+              Tutti ({monthRows.length})
             </button>
 
             <button
@@ -267,7 +267,7 @@ export const CurrentPaymentsView: FC<CurrentPaymentsViewProps> = ({
             <span>Situazione Studenti per {monthLabel}</span>
           </h3>
           <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
-            Mostrando {displayedTenants.length} di {activeTenants.length} studenti
+            Mostrando {displayedTenants.length} di {monthRows.length} studenti
           </span>
         </div>
 
@@ -290,7 +290,7 @@ export const CurrentPaymentsView: FC<CurrentPaymentsViewProps> = ({
               Nessuno studente ancora registrato
             </h4>
             <p style={{ color: 'var(--text-secondary)', fontSize: '0.86rem', maxWidth: 460, margin: '0 auto 20px auto' }}>
-              Nelle due stanze (Camera A e Camera B) hai una media di 2 studenti ciascuna. Aggiungi i singoli ragazzi per tenere sotto controllo chi ha pagato mese per mese.
+              Aggiungi i ragazzi che abitano nelle tue camere per tenere sotto controllo chi ha pagato mese per mese.
             </p>
             {onOpenNewTenantModal && (
               <button className="btn btn-primary" onClick={onOpenNewTenantModal}>
@@ -301,13 +301,18 @@ export const CurrentPaymentsView: FC<CurrentPaymentsViewProps> = ({
           </div>
         ) : displayedTenants.length === 0 ? (
           <div className="glass-card" style={{ padding: 36, textAlign: 'center', color: 'var(--text-muted)' }}>
-            Nessuno studente corrisponde ai filtri selezionati.
+            {monthRows.length === 0
+              ? `Nessuno studente in casa a ${monthLabel} secondo le date di permanenza.`
+              : 'Nessuno studente corrisponde ai filtri selezionati.'}
           </div>
         ) : (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(360px, 100%), 1fr))', gap: 20 }}>
-            {displayedTenants.map((tenant) => {
-              const payment = getTenantPaymentForMonth(tenant.id, monthKey);
-              const isPaid = !!payment;
+            {displayedTenants.map((row) => {
+              const tenant = row.tenant;
+              const isPaid = row.status === 'paid';
+              const isPartial = row.status === 'partial';
+              const lastPayment = row.payments[row.payments.length - 1];
+              const statusColor = isPaid ? '#10b981' : isPartial ? '#f59e0b' : '#f43f5e';
               const room = rooms.find(r => r.id === tenant.room_id);
 
               return (
@@ -316,10 +321,8 @@ export const CurrentPaymentsView: FC<CurrentPaymentsViewProps> = ({
                   className="glass-card"
                   style={{
                     padding: 24,
-                    borderLeft: `5px solid ${isPaid ? '#10b981' : '#f43f5e'}`,
-                    background: isPaid 
-                      ? 'linear-gradient(145deg, rgba(16, 185, 129, 0.05) 0%, var(--bg-card) 60%)' 
-                       : 'linear-gradient(145deg, rgba(244, 63, 94, 0.05) 0%, var(--bg-card) 60%)',
+                    borderLeft: `5px solid ${statusColor}`,
+                    background: `linear-gradient(145deg, ${statusColor}0d 0%, var(--bg-card) 60%)`,
                     display: 'flex',
                     flexDirection: 'column',
                     justifyContent: 'space-between',
@@ -374,6 +377,11 @@ export const CurrentPaymentsView: FC<CurrentPaymentsViewProps> = ({
                             <CheckCircle2 size={15} />
                             <span>PAGATO</span>
                           </div>
+                        ) : isPartial ? (
+                          <div className="badge" style={{ padding: '6px 12px', fontSize: '0.8rem', background: 'rgba(245, 158, 11, 0.15)', color: '#fbbf24', border: '1px solid rgba(245, 158, 11, 0.4)' }}>
+                            <Clock size={15} />
+                            <span>ACCONTO</span>
+                          </div>
                         ) : (
                           <div className="badge badge-pending" style={{ padding: '6px 12px', fontSize: '0.8rem' }}>
                             <Clock size={15} />
@@ -396,30 +404,37 @@ export const CurrentPaymentsView: FC<CurrentPaymentsViewProps> = ({
                         <strong style={{ fontSize: '1.1rem', color: '#ffffff' }}>€{tenant.monthly_rent}</strong>
                       </div>
 
-                      {isPaid ? (
-                        <div style={{
-                          marginTop: 8,
-                          paddingTop: 8,
-                          borderTop: '1px solid var(--border-subtle)',
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                          fontSize: '0.8rem'
-                        }}>
+                      {row.payments.map((p) => (
+                        <div
+                          key={p.id}
+                          style={{
+                            marginTop: 8,
+                            paddingTop: 8,
+                            borderTop: '1px solid var(--border-subtle)',
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            fontSize: '0.8rem'
+                          }}
+                        >
                           <span style={{ color: '#34d399', display: 'flex', alignItems: 'center', gap: 4 }}>
-                            ✓ Saldato il {formatDate(payment.payment_date)} ({payment.payment_method})
+                            ✓ Ricevuto il {formatDate(p.payment_date)} ({p.payment_method})
                           </span>
-                          <strong style={{ color: '#ffffff' }}>€{payment.amount}</strong>
+                          <strong style={{ color: '#ffffff' }}>€{formatEuro(Number(p.amount))}</strong>
                         </div>
-                      ) : (
+                      ))}
+
+                      {!isPaid && row.expected > 0 && (
                         <div style={{
                           marginTop: 8,
                           paddingTop: 8,
                           borderTop: '1px solid var(--border-subtle)',
-                          color: '#fb7185',
+                          color: isPartial ? '#fbbf24' : '#fb7185',
                           fontSize: '0.8rem'
                         }}>
-                          ✕ In attesa del pagamento per {monthLabel}
+                          {isPartial
+                            ? `Mancano €${formatEuro(row.remaining)} per saldare ${monthLabel}`
+                            : `✕ In attesa del pagamento per ${monthLabel}`}
                         </div>
                       )}
                     </div>
@@ -437,26 +452,27 @@ export const CurrentPaymentsView: FC<CurrentPaymentsViewProps> = ({
 
                   {/* Action Buttons for this student */}
                   <div className="student-card-actions" style={{ display: 'flex', gap: 10 }}>
-                    {!isPaid ? (
+                    {!isPaid && (
                       <button
                         className="btn btn-success"
                         style={{ flex: 1.5 }}
                         onClick={() => onOpenRecordPayment(tenant, monthKey, monthLabel)}
                       >
                         <PlusCircle size={15} />
-                        <span>Registra Incasso (€{tenant.monthly_rent})</span>
+                        <span>Registra Incasso (€{formatEuro(row.remaining)})</span>
                       </button>
-                    ) : (
+                    )}
+                    {lastPayment && (
                       <button
                         className="btn btn-secondary btn-sm"
                         style={{ flex: 1 }}
                         onClick={() => {
-                          if (window.confirm(`Vuoi annullare la registrazione dell'affitto di ${tenant.name} per ${monthLabel}?`)) {
-                            onDeletePayment(payment.id);
+                          if (window.confirm(`Vuoi annullare il pagamento di €${formatEuro(Number(lastPayment.amount))} del ${formatDate(lastPayment.payment_date)} di ${tenant.name} per ${monthLabel}?`)) {
+                            onDeletePayment(lastPayment.id);
                           }
                         }}
                       >
-                        Annulla Pagamento
+                        {row.payments.length > 1 ? 'Annulla Ultimo' : 'Annulla Pagamento'}
                       </button>
                     )}
 
@@ -465,8 +481,10 @@ export const CurrentPaymentsView: FC<CurrentPaymentsViewProps> = ({
                         href={whatsappUrl(
                           tenant.phone,
                           isPaid 
-                            ? `Ciao ${tenant.name.split(' ')[0]}, ti confermo che ho ricevuto regolarmente l'affitto di ${monthLabel} (€${payment.amount}). Grazie mille!`
-                            : `Ciao ${tenant.name.split(' ')[0]}, ti ricordo il pagamento dell'affitto di ${monthLabel} pari a €${tenant.monthly_rent}. Fammi sapere appena effettui il bonifico, grazie!`
+                            ? `Ciao ${tenant.name.split(' ')[0]}, ti confermo che ho ricevuto regolarmente l'affitto di ${monthLabel} (€${formatEuro(row.paid)}). Grazie mille!`
+                            : isPartial
+                              ? `Ciao ${tenant.name.split(' ')[0]}, ho ricevuto €${formatEuro(row.paid)} per l'affitto di ${monthLabel}: mancano €${formatEuro(row.remaining)}. Fammi sapere appena effettui il bonifico, grazie!`
+                              : `Ciao ${tenant.name.split(' ')[0]}, ti ricordo il pagamento dell'affitto di ${monthLabel} pari a €${formatEuro(row.remaining)}. Fammi sapere appena effettui il bonifico, grazie!`
                         )}
                         target="_blank"
                         rel="noreferrer"
@@ -487,7 +505,7 @@ export const CurrentPaymentsView: FC<CurrentPaymentsViewProps> = ({
       </div>
 
       {/* Multi-Month Status Matrix: PER PERSONA */}
-      {activeTenants.length > 0 && (
+      {matrixTenants.length > 0 && (
         <div className="glass-card" style={{ padding: 22 }}>
           <h4 style={{ fontSize: '1rem', color: '#ffffff', marginBottom: 14, display: 'flex', alignItems: 'center', gap: 8 }}>
             <span>Storico Mensilità Rapido per Ogni Studente</span>
@@ -508,7 +526,7 @@ export const CurrentPaymentsView: FC<CurrentPaymentsViewProps> = ({
                 </tr>
               </thead>
               <tbody>
-                {activeTenants.map(tenant => (
+                {matrixTenants.map(tenant => (
                   <tr key={tenant.id} style={{ borderBottom: '1px solid var(--border-subtle)' }}>
                     <td style={{ padding: '12px 14px', fontWeight: 600, color: '#ffffff' }}>
                       {tenant.name}
@@ -535,7 +553,7 @@ export const CurrentPaymentsView: FC<CurrentPaymentsViewProps> = ({
                       €{tenant.monthly_rent}
                     </td>
                     {recentMonths.map(m => {
-                      const p = getTenantPaymentForMonth(tenant.id, m.key);
+                      const cell = tenantMonth(tenant, m.key, payments);
                       const isCurrent = m.key === monthKey;
 
                       return (
@@ -547,21 +565,32 @@ export const CurrentPaymentsView: FC<CurrentPaymentsViewProps> = ({
                             background: isCurrent ? 'rgba(99, 102, 241, 0.05)' : undefined 
                           }}
                         >
-                          {p ? (
-                            <span 
-                              style={{ 
-                                color: '#10b981', 
-                                fontWeight: 600, 
+                          {cell.status === 'paid' ? (
+                            <span
+                              style={{
+                                color: '#10b981',
+                                fontWeight: 600,
                                 fontSize: '0.76rem',
                                 background: 'rgba(16, 185, 129, 0.1)',
                                 padding: '4px 8px',
                                 borderRadius: 4,
                                 display: 'inline-block'
                               }}
-                              title={`Pagato il ${formatDate(p.payment_date)} (€${p.amount})`}
+                              title={`Pagato €${formatEuro(cell.paid)}`}
                             >
                               ✓ Pagato
                             </span>
+                          ) : !cell.isDue && cell.payments.length === 0 ? (
+                            <span style={{ color: 'var(--text-muted)' }} title="Non in casa in questo mese">—</span>
+                          ) : cell.status === 'partial' ? (
+                            <button
+                              className="btn btn-secondary btn-sm"
+                              style={{ fontSize: '0.72rem', padding: '3px 7px', color: '#fbbf24', borderColor: 'rgba(245, 158, 11, 0.35)' }}
+                              onClick={() => onOpenRecordPayment(tenant, m.key, m.label)}
+                              title={`Acconto €${formatEuro(cell.paid)}: mancano €${formatEuro(cell.remaining)}`}
+                            >
+                              ◐ €{formatEuro(cell.paid)}
+                            </button>
                           ) : (
                             <button
                               className="btn btn-secondary btn-sm"

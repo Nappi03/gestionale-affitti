@@ -2,6 +2,14 @@
  * Utility per la formattazione delle date nel formato italiano gg/mm/aaaa
  */
 
+/** Data di oggi "YYYY-MM-DD" in ora locale (toISOString usa UTC e sbaglia giorno di notte). */
+export function localToday(now = new Date()): string {
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
 export function formatDate(dateStr?: string | null): string {
   if (!dateStr) return '-';
 
